@@ -147,7 +147,32 @@ function find(words: string, ctx: Ctx): { task?: number; question?: string } {
 }
 const CMD = /^(oznac|odskrtni|presun|odloz|posun|smaz|vymaz|odstran|zrus|zmen|prejmenuj)/;
 
+/** Slova, na kterých záleží. Když přepis řeči vynechá nebo splete písmeno, vrátíme je. */
+const KEY = 'zítra pozítří dneska pondělí úterý středu čtvrtek pátek sobotu neděli odpoledne dopoledne večer hodin priorita termín skupina kalendáře každý přesuň označ hotový'.split(' ');
+const VERBS = 'uklidit koupit nakoupit zavolat zaplatit vyzvednout objednat poslat odeslat napsat připravit vyřídit zařídit opravit umýt vyprat vyluxovat vyčistit uvařit odnést přinést vynést zabalit domluvit zkontrolovat odevzdat dokončit vyměnit schůzka'.split(' ');
+/** Chybí v slově právě jedno písmeno? */
+const lacks = (w: string, full: string) => { if (w.length !== full.length - 1) return false; let i = 0; while (i < w.length && w[i] === full[i]) i++; return w.slice(i) === full.slice(i + 1); };
+const typo = (w: string, full: string) => { if (lacks(w, full) || lacks(full, w)) return true; if (w.length !== full.length) return false; const d = [...w].map((c, i) => (c !== full[i] ? i : -1)).filter((i) => i >= 0); return d.length === 1 || (d.length === 2 && d[1] === d[0] + 1 && w[d[0]] === full[d[1]] && w[d[1]] === full[d[0]]); };
+const keep = new Set('hodit hodiny hodina hodinu vecere veceri vecera patek patku stredy streda sobota soboty nedele kazda kazde kazdou skupinu skupiny terminy terminu priority prioritu vecery hotova hotove hotovo hotovy oznac'.split(' '));
+export function tidy(text: string): string {
+  const fixed = text.split(/(\s+)/).map((raw) => {
+    const m = raw.match(/^([„"(]*)(.*?)([.,;:!?“")]*)$/)!, x = norm(m[2]); if (/^(zíta|zítr|ztra|zíra)$/.test(m[2])) return m[1] + 'zítra' + m[3]; if (x.length < 5 || keep.has(x)) return raw;
+    const put = (to: string) => m[1] + (m[2][0] !== m[2][0].toLowerCase() ? to[0].toUpperCase() + to.slice(1) : to) + m[3];
+    const glued = x.match(/^(dnes|dneska|zitra|pozitri|pondeli|utery|stredu|ctvrtek|patek|sobotu|nedeli|rano|vecer)(v|ve)$/); if (glued) return m[1] + m[2].slice(0, glued[1].length) + ' ' + glued[2] + m[3];
+    if ([...KEY, ...VERBS].some((k) => norm(k) === x)) return raw;
+    const key = KEY.find((k) => typo(x, norm(k))); if (key) return put(key);
+    const verbs = VERBS.filter((k) => lacks(x, norm(k))); return verbs.length === 1 ? put(verbs[0]) : raw;
+  }).join('');
+  return fixed
+    .replace(/(^|\s)(dnes(?:ka)?|zítra|pozítří|pondělí|úterý|středu|čtvrtek|pátek|sobotu|neděli)\s+(jednu|dvě|tři|čtyři|pět|šest|sedm|osm|devět|deset|jedenáct|dvanáct)(?=[\s.,]|$)(?!\s+(?!hodin|ráno|večer|odpoledne)[\p{L}])/giu, '$1$2 v $3')
+    .replace(/[,.;]?\s*(?:a\s+)?(?:s\s+)?term[ií]n(?:em)?\s*(?:bude|je|dej|nastav|má být|:)?\s+(?=(?:na |v |ve |do |za )?(?:dnes|zítra|pozítří|pond|úter|střed|čtvrt|pát|sobot|neděl|příští|víkend|\d|den|týden|měsíc|dva |tři ))/giu, ', ')
+    .replace(/(^|[,.]\s*|\s)priorita\s+(?:bude|je|:)\s+/giu, '$1priorita ')
+    .replace(/^\s*(?:(?:tak|hele|prosím|ještě)[, ]+)*(?:nový |další )?úkol(?:\s+(?:je|bude|zní))?[:,.]?\s+(?=\p{L})/iu, '')
+    .replace(/^\s*,\s*/, '');
+}
+
 export function parse(text: string, ctx: Ctx): Action[] {
+  text = tidy(text);
   const low = norm(text).trim().replace(/[.!?…]+$/, '');
   if (!low) return [];
   if (ctx.current !== undefined) {
@@ -172,6 +197,7 @@ export function parse(text: string, ctx: Ctx): Action[] {
       if (i < all.length - 1 && all.length > 1) return p;
       const n = { ...p }; COPY.forEach((k) => { if (r[k] !== undefined) (n as any)[k] = r[k]; }); return n; });
   }
+  text = text.replace(/^\s*ne[,.]?\s+(?=\p{L}+(?:t|ct)(?:\s|$))/iu, '').replace(/^(\p{L}+t) úkol(?=,|$)/iu, '$1');
   const parts = text.split(/(?:[,.;]\s*|\s+a\s+)(?=(?:označ|odškrtni|přesuň|odlož|posuň|smaž|vymaž|odstraň|změň|dej|hoď)\s)/i);
   const calendar = /^(dej|pridej|zapis|hod)\s+(?!to\b)(.+)\s+do kalendar/, shove = /^(dej|hod)\s+(?!to\b)/;
   const cmds = parts.map((p) => {

@@ -8,12 +8,14 @@ Dělá se to jednou. Všechny tři služby jsou v základu zdarma.
 3. **Authentication > Sign In / Providers > Email**: vypněte *Confirm email*.
 4. **Project Settings > API**: zkopírujte adresu projektu (URL) a veřejný klíč (anon nebo publishable). Patří do `src/config.ts`. Klíč *service_role* nikomu nedávejte. Kontrola: `node overit.mjs`.
 
-## 2. Groq (rozumí češtině)
-1. Na console.groq.com založte účet a vytvořte API klíč.
-2. V Supabase otevřete **Edge Functions**, založte funkci `porozumet`, vložte do ní `supabase/functions/porozumet/index.ts` a nasaďte. V nastavení funkce vypněte *Verify JWT*, přihlášení si funkce ověřuje sama.
-3. V Supabase v **Edge Functions > Secrets** přidejte `GROQ_API_KEY` s tím klíčem.
+## 2. Umělá inteligence (rozumí češtině)
+Stačí jedna služba, obě mají bezplatnou úroveň.
+- **Cloudflare Workers AI:** dash.cloudflare.com > Workers AI > Use REST API. Vytvořte token a zkopírujte Account ID. Do Supabase **Edge Functions > Secrets** přidejte `CF_API_TOKEN` a `CF_ACCOUNT_ID`.
+- **Groq:** console.groq.com, API klíč uložte jako `GROQ_API_KEY`.
 
-Groq není nutný. Bez něj se na počítači řeč přepisuje přímo v něm (čeština se jednou stáhne, asi 670 MB) a na Androidu ji přepisuje telefon. Aplikace pak jen rozumí jednodušším větám. Diktování ve webové verzi (iPhone) Groq potřebuje.
+V Supabase v **Edge Functions** nasaďte funkci `porozumet` (obsah `supabase/functions/porozumet/index.ts`) a vypněte u ní Verify JWT.
+
+Bez nich se na počítači řeč přepisuje přímo v něm (čeština se jednou stáhne, asi 670 MB) a na Androidu ji přepisuje telefon. Aplikace pak jen rozumí jednodušším větám. Diktování ve webové verzi (iPhone) jednu z těchto služeb potřebuje.
 
 ## 3. GitHub (vyrobí instalace)
 1. Založte repozitář `ukolix` a nahrajte do něj tento projekt.

@@ -7,5 +7,5 @@ const a = await get('/auth/v1/settings'); say(a.s === 200, `klíč platí (${a.s
 say(a.j.mailer_autoconfirm === true, 'potvrzování e-mailem je vypnuté'); console.log('       nové účty povolené:', a.j.disable_signup === false);
 for (const t of ['profiles', 'user_settings', 'groups', 'group_members', 'group_invites', 'tasks']) { const r = await get(`/rest/v1/${t}?select=*&limit=1`); say(r.j.code === '42501', `tabulka ${t} existuje a bez přihlášení je zavřená (${r.s} ${r.j.code ?? ''})`); }
 const i = await get('/rest/v1/rpc/create_invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"g":"00000000-0000-0000-0000-000000000000"}' }); say(i.j.code === '42501', `pozvánky bez přihlášení nejdou (${i.s} ${i.j.code ?? ''})`);
-const f = await get('/functions/v1/porozumet', { method: 'OPTIONS' }); console.log(f.s === 200 ? 'OK     ' : 'ČEKÁ   ', `funkce porozumet (${f.s})`);
+const f = await get('/functions/v1/porozumet', { method: 'OPTIONS' }); console.log(f.s === 200 ? 'OK     ' : 'ČEKÁ   ', `funkce porozumet (${f.s} ${f.t.slice(0, 40)})`);
 process.exit(bad ? 1 : 0);

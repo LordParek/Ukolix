@@ -54,3 +54,16 @@ test('opakování', () => {
 });
 import { czech } from '../src/core/parse';
 test('slovenské přepisy z počítače', () => { expect(czech('Presuň inštalatéra na piatok')).toBe('Přesuň inštalatéra na pátek'); expect(p(czech('Zavolať mame zajtra v pět'))).toMatchObject([{ title: 'Zavolat mame', date: '2026-12-28', time: '17:00' }]); expect(p(czech('Kúpiť mlieko, zaplatiť elektřinu v utorok'))).toHaveLength(2); expect(p(czech('Áno.'))).toMatchObject([{ type: 'yes' }]); });
+const slip: [string, object[]][] = [
+  ['Ne ukldit úkol termín bude zítrav osm.', [{ type: 'add', title: 'Uklidit', date: '2026-12-28', time: '08:00' }]],
+  ['Nový úkol: uklidit garáž, termín bude v pátek v pět', [{ title: 'Uklidit garáž', date: '2027-01-01', time: '17:00' }]],
+  ['Úkol je zavolt mámě, termín zíta v deset, priorita bude vysoká', [{ title: 'Zavolat mámě', date: '2026-12-28', time: '10:00', priority: 3 }]],
+  ['koupit mléko zítra osm', [{ title: 'Koupit mléko', date: '2026-12-28', time: '08:00' }]],
+  ['Koupit na zítra osm rohlíků', [{ title: 'Koupit osm rohlíků', date: '2026-12-28' }]],
+  ['zavolat ohledně termínu operace', [{ title: 'Zavolat ohledně termínu operace' }]],
+  ['zjistit termín svatby', [{ title: 'Zjistit termín svatby' }]],
+  ['Připravit večeři pro hosty', [{ title: 'Připravit večeři pro hosty' }]],
+  ['Ne zapomenout na klíče', [{ title: 'Zapomenout na klíče' }]],
+];
+test.each(slip)('přeřeknutí: %s', (t, want) => { const r = p(t); expect(r).toHaveLength(want.length); expect(r).toMatchObject(want); });
+test('oprava rozpracovaného', () => { const pending = [{ type: 'add' as const, title: 'Pokus' }]; expect(p('Ne, až v pátek', { pending })).toMatchObject([{ title: 'Pokus', date: '2027-01-01' }]); });

@@ -29,7 +29,8 @@ async function prepare() {
 process.parentPort.on('message', async ({ data }) => {
   try {
     ready ??= prepare(); await ready; let text = '';
-    if (data.pcm) { const s = model.createStream(); s.acceptWaveform({ samples: new Float32Array(data.pcm), sampleRate: 16000 }); model.decode(s); text = model.getResult(s).text.trim(); }
+    if (data.pcm) { const raw = new Float32Array(data.pcm), pcm = new Float32Array(raw.length + 16000); pcm.set(raw, 8000); // půl vteřiny ticha okolo: bez něj model občas zkomolí celou větu
+      const s = model.createStream(); s.acceptWaveform({ samples: pcm, sampleRate: 16000 }); model.decode(s); text = model.getResult(s).text.trim(); }
     tell({ id: data.id, text });
   } catch (e) { ready = undefined; tell({ id: data.id, error: /fetch|ENOTFOUND|network|terminated/i.test(String(e.message)) ? 'Čeština se musí jednou stáhnout z internetu a připojení teď nefunguje.' : String(e.message) }); }
 });
