@@ -44,10 +44,16 @@ jobs:
       - run: npm run android
       - name: Podepsat a sestavit
         run: |
-          if [ -z "$KEYSTORE" ]; then echo "::error::Chybí tajný údaj ANDROID_KEYSTORE."; exit 1; fi
+          chmod +x android/gradlew
+          if [ -z "$KEYSTORE" ]; then
+            if [ -n "$VITE_SUPABASE_URL" ]; then echo "::error::Chybí tajný údaj ANDROID_KEYSTORE."; exit 1; fi
+            echo "::warning::Bez podpisového klíče se jen ověří, že aplikaci jde sestavit."
+            (cd android && ./gradlew assembleDebug --no-daemon) && cp android/app/build/outputs/apk/debug/app-debug.apk Ukolix-Android.apk
+            exit 0
+          fi
           echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/ukolix.jks"
           export KEYSTORE_FILE="$RUNNER_TEMP/ukolix.jks"
-          chmod +x android/gradlew && cd android && ./gradlew assembleRelease --no-daemon
+          cd android && ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../Ukolix-Android.apk
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
@@ -57,6 +63,7 @@ jobs:
         with: { name: android, path: Ukolix-Android.apk, if-no-files-found: error }
   vydat:
     needs: [windows, android]
+    if: vars.SUPABASE_URL != '' && vars.SUPABASE_KEY != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
