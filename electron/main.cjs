@@ -3,6 +3,8 @@ const path = require('node:path'), { pathToFileURL } = require('node:url');
 const DIST = path.join(__dirname, '..', 'dist'), ICON = path.join(__dirname, 'icon.png'), KEYS = [['Control+Space', 'Ctrl + mezerník'], ['Control+Shift+Space', 'Ctrl + Shift + mezerník'], ['Control+Alt+U', 'Ctrl + Alt + U']];
 let win, quick, tray, quitting = false, shortcut = KEYS[0][1];
 
+// Hlavička User-Agent musí být bez diakritiky, jinak Supabase neuloží přihlášení (invalid byte sequence for UTF8).
+app.userAgentFallback = app.userAgentFallback.replace(/\S*[^\x20-\x7e]\S*/g, `Ukolix/${app.getVersion()}`);
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setAppUserModelId('cz.ukolix.app');
@@ -51,6 +53,8 @@ if (check) app.whenReady().then(async () => {
   const fs = require('node:fs'), file = check.slice(9), raw = fs.readFileSync(file), out = {};
   try { await new Promise((r) => (win.webContents.isLoading() ? win.webContents.once('did-finish-load', r) : r())); await new Promise((r) => setTimeout(r, 3000));
     out.okno = await win.webContents.executeJavaScript('document.body.innerText.slice(0, 120)'); out.mikrofon = await win.webContents.executeJavaScript('isSecureContext && !!navigator.mediaDevices && !!window.ukolix'); out.zkratka = shortcut;
+    out.slozka = app.getPath('userData'); session.defaultSession.webRequest.onSendHeaders({ urls: ['https://*.supabase.co/*'] }, (d) => { out.hlavicky = Object.values(d.requestHeaders).join(' | '); out.ua = d.requestHeaders['User-Agent']; });
+    out.server = await win.webContents.executeJavaScript(`fetch('${process.env.OVERIT_URL}/auth/v1/health').then((r) => r.status, String)`);
     const pcm = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength); out.prvni = await transcribe(pcm); const t = Date.now(); out.druha = await transcribe(pcm); out.ms = Date.now() - t;
   } catch (e) { out.chyba = String(e); } fs.writeFileSync(file + '.json', JSON.stringify(out)); quitting = true; app.quit();
 });
