@@ -66,9 +66,9 @@ async function understand(text: string, ctx: Record<string, unknown>) {
 }
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: { ...headers, "Access-Control-Allow-Headers": req.headers.get("Access-Control-Request-Headers") ?? headers["Access-Control-Allow-Headers"] } });
   try {
-    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
       global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
     });
     const { data } = await db.auth.getUser((req.headers.get("Authorization") ?? "").replace("Bearer ", ""));

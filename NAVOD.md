@@ -10,7 +10,7 @@ Dělá se to jednou. Všechny tři služby jsou v základu zdarma.
 
 ## 2. Groq (rozumí češtině)
 1. Na console.groq.com založte účet a vytvořte API klíč.
-2. V Supabase otevřete **Edge Functions**, založte funkci `porozumet`, vložte do ní `supabase/functions/porozumet/index.ts` a nasaďte.
+2. V Supabase otevřete **Edge Functions**, založte funkci `porozumet`, vložte do ní `supabase/functions/porozumet/index.ts` a nasaďte. V nastavení funkce vypněte *Verify JWT*, přihlášení si funkce ověřuje sama.
 3. V Supabase v **Edge Functions > Secrets** přidejte `GROQ_API_KEY` s tím klíčem.
 
 Bez Groqu aplikace funguje taky, jen rozumí jednodušším větám a na počítači nejde diktovat.
