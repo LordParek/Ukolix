@@ -1,0 +1,138 @@
+// Co se liší mezi Androidem, Windows a prohlížečem: hlas, čtení nahlas, upozornění, widget a kalendář.
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { active, alive, briefing, currentNote, finish, get, groupName, putTasks, sorted, unfinished } from './store';
+import { addDays, dueAt, iso, tasksWord, time } from './dates';
+import type { Task } from './types';
+
+export const ANDROID = Capacitor.getPlatform() === 'android', DESKTOP = !!globalThis.window?.ukolix;
+interface Native {
+  listen(o: { language: string }): Promise<void>; stopListening(): Promise<void>; cancelListening(): Promise<void>;
+  speak(o: { text: string }): Promise<void>; hush(): Promise<void>;
+  setWidget(o: { json: string }): Promise<void>; takeQueue(): Promise<{ queue: string }>;
+  saveEvent(o: { id?: string; title: string; note: string; start: number; end: number; allDay: boolean }): Promise<{ id: string }>; removeEvent(o: { id: string }): Promise<void>;
+  addListener(e: 'speech', f: (d: { text?: string; final?: boolean; error?: string; level?: number }) => void): Promise<PluginListenerHandle>;
+}
+export const native = registerPlugin<Native>('Ukolix');
+
+export interface Heard { text: string; audio?: string; mime?: string; error?: string }
+export interface Ear { result: Promise<Heard>; stop(): void; cancel(): void }
+export function listen(on: { text(t: string): void; level(n: number): void }): Ear { return ANDROID ? androidEar(on) : microphone(on); }
+
+function androidEar(on: { text(t: string): void; level(n: number): void }): Ear {
+  let done!: (h: Heard) => void, last = '', over = false, handle: PluginListenerHandle | undefined;
+  const result = new Promise<Heard>((r) => { done = (h) => { if (over) return; over = true; handle?.remove(); r(h); }; });
+  (async () => {
+    handle = await native.addListener('speech', (d) => {
+      if (over) return;
+      if (typeof d.level === 'number') on.level(d.level);
+      if (d.text) { last = d.text; on.text(d.text); }
+      if (d.final) done({ text: last }); else if (d.error) done(last ? { text: last } : { text: '', error: d.error });
+    });
+    try { await native.listen({ language: 'cs-CZ' }); } catch (e) { done({ text: '', error: String((e as Error).message ?? e) }); }
+  })();
+  return { result, stop: () => { native.stopListening(); setTimeout(() => done({ text: last }), 2500); }, cancel: () => { native.cancelListening(); done({ text: '' }); } };
+}
+function microphone(on: { level(n: number): void }): Ear {
+  let done!: (h: Heard) => void, rec: MediaRecorder | undefined, stream: MediaStream | undefined, ctx: AudioContext | undefined, raf = 0, quit = false, over = false;
+  const result = new Promise<Heard>((r) => { done = (h) => { if (over) return; over = true; clearInterval(raf); stream?.getTracks().forEach((t) => t.stop()); ctx?.close(); r(h); }; });
+  const stop = () => { if (rec?.state === 'recording') rec.stop(); else if (!rec) { quit = true; done({ text: '' }); } };
+  (async () => {
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
+    catch { done({ text: '', error: 'Nemám přístup k mikrofonu. Povolte ho v nastavení.' }); return; }
+    if (quit) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported(m)) ?? '', parts: Blob[] = [];
+    rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32000 });
+    rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+    let spoke = false;
+    rec.onstop = async () => {
+      if (quit || !spoke) { done({ text: '', error: quit ? undefined : 'Nic jsem neslyšel.' }); return; }
+      const bytes = new Uint8Array(await new Blob(parts).arrayBuffer()); let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      done({ text: '', audio: btoa(s), mime: rec!.mimeType });
+    };
+    ctx = new AudioContext(); const an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an); const buf = new Float32Array(an.fftSize);
+    const t0 = Date.now(); let quiet = t0, floor = 0.01;
+    rec.start(250);
+    raf = window.setInterval(() => { // konec poznáme podle ticha
+      an.getFloatTimeDomainData(buf); let sum = 0; for (const v of buf) sum += v * v; const rms = Math.sqrt(sum / buf.length), now = Date.now();
+      if (now - t0 < 300) floor = Math.max(0.004, Math.min(0.02, rms)); on.level(Math.min(1, rms * 9));
+      if (rms > Math.max(0.012, floor * 2.2)) { if (now - t0 > 250) spoke = true; quiet = now; }
+      if ((spoke && now - quiet > 1700) || (!spoke && now - t0 > 8000) || now - t0 > 45_000) stop();
+    }, 50);
+  })();
+  return { result, stop, cancel: () => { quit = true; if (rec?.state === 'recording') rec.stop(); done({ text: '' }); } };
+}
+
+export async function speak(text: string): Promise<void> {
+  if (ANDROID) { try { await native.speak({ text }); } catch { /* bez hlasu */ } return; }
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'cs-CZ';
+  const cs = speechSynthesis.getVoices().find((v) => v.lang.startsWith('cs')); if (cs) u.voice = cs;
+  await new Promise<void>((r) => { u.onend = () => r(); u.onerror = () => r(); setTimeout(r, 3000 + text.length * 110); speechSynthesis.speak(u); });
+}
+export const hush = () => { if (ANDROID) native.hush().catch(() => {}); else globalThis.speechSynthesis?.cancel(); };
+
+// ---- upozornění
+export interface Alarm { id: string; at: Date; title: string; body: string; go: string; task?: string }
+export function alarms(now = new Date(), days = 7): Alarm[] {
+  const s = get().settings, out: Alarm[] = [], today = iso(now), limit = new Date(now.getTime() + 60 * 864e5);
+  active().forEach((t) => {
+    const due = dueAt(t); if (!due || t.remind === null) return; const at = new Date(due.getTime() - t.remind * 6e4); if (at <= now || at > limit) return;
+    const lead = t.remind === 0 ? 'Teď' : t.remind === 60 ? 'Za hodinu' : t.remind === 1440 ? `Zítra v ${time(t.due_time!)}` : t.remind < 60 ? `Za ${t.remind} minut` : `V ${time(t.due_time!)}`;
+    out.push({ id: 'u' + t.id, at, title: `${lead}: ${t.title}`, body: groupName(t.group_id) + (t.note ? '. ' + t.note.slice(0, 80) : ''), go: 'ukol/' + t.id, task: t.id });
+  });
+  const daily = (hm: string | null, go: string, make: (d: string) => { title: string; body: string } | null) => { if (!hm) return;
+    for (let i = 0; i < days; i++) { const d = addDays(today, i), at = new Date(`${d}T${hm}:00`), m = at > now ? make(d) : null; if (m) out.push({ id: go + d, at, go, ...m }); } };
+  daily(s.morning, 'rano', (d) => { const b = briefing(now, d); return b.today.length || b.late.length ? { title: 'Dobré ráno', body: b.head + (b.first.length ? ' Nejdřív: ' + b.first.map((t) => t.title).join(', ') + '.' : '') } : null; });
+  daily(s.evening, 'vecer', (d) => { const n = active().filter((t) => t.due_date && t.due_date <= d).length; return n ? { title: 'Večerní úklid', body: `Zbývá ${tasksWord(n)}. Ťukněte a projdeme je.` } : null; });
+  return out.sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+const num = (s: string) => { let h = 7; for (const c of s) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return Math.abs(h) || 1; };
+let asked = false;
+async function androidAlarms() {
+  if (!asked) {
+    asked = true; await LocalNotifications.requestPermissions();
+    await LocalNotifications.createChannel({ id: 'ukoly', name: 'Úkoly', importance: 4, visibility: 1 });
+    await LocalNotifications.registerActionTypes({ types: [{ id: 'ukol', actions: [{ id: 'hotovo', title: 'Hotovo' }, { id: 'zitra', title: 'Odložit na zítra' }] }] });
+  }
+  const want = alarms().slice(0, 60), had = await LocalNotifications.getPending();
+  if (had.notifications.length) await LocalNotifications.cancel({ notifications: had.notifications.map((n) => ({ id: n.id })) });
+  if (want.length) await LocalNotifications.schedule({ notifications: want.map((a) => ({ id: num(a.id), title: a.title, body: a.body, channelId: 'ukoly', smallIcon: 'ic_stat_ukolix', actionTypeId: a.task ? 'ukol' : undefined, extra: { go: a.go, task: a.task }, schedule: { at: a.at, allowWhileIdle: true } })) });
+}
+let checked = new Date();
+function desktopAlarms() { // běží, dokud je aplikace u hodin
+  const from = checked, now = new Date(); checked = now;
+  if (now.getTime() - from.getTime() > 12 * 36e5) return;
+  alarms(from, 1).filter((a) => a.at <= now).forEach((a) => window.ukolix!.notify({ id: a.id, title: a.title, body: a.body, go: a.go }));
+}
+
+// ---- widget a kalendář (Android)
+async function widget() {
+  const until = addDays(iso(new Date()), 7), list = sorted(active()).filter((t) => t.due_date && t.due_date <= until).slice(0, 100);
+  await native.setWidget({ json: JSON.stringify(list.map((t) => ({ id: t.id, date: t.due_date, title: t.title, info: groupName(t.group_id) + (t.due_time ? ', ' + time(t.due_time) : ''), priority: t.priority }))) });
+}
+export async function takeWidgetTicks() {
+  if (!ANDROID) return; const { queue } = await native.takeQueue(); const ids = JSON.parse(queue || '[]') as string[];
+  const rows = ids.flatMap((id) => { const t = get().tasks[id]; return t && !t.done_at && !t.deleted ? finish(t, true) : []; }); if (rows.length) putTasks(rows);
+}
+type Saved = Record<string, { event: string; sum: string }>;
+async function calendar() {
+  const key = 'ukolix:kalendar:' + get().user?.id, saved: Saved = JSON.parse(localStorage.getItem(key) ?? '{}'), want = alive().filter((t) => t.calendar && t.due_date), keep = new Set(want.map((t) => t.id)); let dirty = false;
+  for (const t of want) {
+    const sum = [t.title, t.note, t.due_date, t.due_time].join('|'); if (saved[t.id]?.sum === sum || (t.done_at && !saved[t.id])) continue;
+    const at = dueAt(t), start = at ? at.getTime() : Date.parse(t.due_date + 'T00:00:00Z');
+    try { const { id } = await native.saveEvent({ id: saved[t.id]?.event, title: t.title, note: t.note, start, end: start + (at ? 30 * 6e4 : 864e5), allDay: !at }); saved[t.id] = { event: id, sum }; dirty = true; } catch (e) { console.warn('kalendář', e); break; }
+  }
+  for (const id of Object.keys(saved)) if (!keep.has(id)) { try { await native.removeEvent({ id: saved[id].event }); } catch { /* už tam není */ } delete saved[id]; dirty = true; }
+  if (dirty) localStorage.setItem(key, JSON.stringify(saved));
+}
+let timer: ReturnType<typeof setTimeout> | undefined, chain = Promise.resolve();
+/** Po každé změně srovná upozornění, widget a kalendář. */
+export function refreshDevice() {
+  clearTimeout(timer); timer = setTimeout(() => {
+    if (window.ukolix) window.ukolix.badge(unfinished().length);
+    if (ANDROID && get().user) chain = chain.then(async () => { for (const f of [androidAlarms, widget, calendar]) try { await f(); } catch (e) { console.warn(e); } });
+  }, 700);
+}
+export function startDevice() { if (DESKTOP && !location.hash.startsWith('#rychle')) setInterval(desktopAlarms, 15_000); refreshDevice(); }
+export { currentNote };

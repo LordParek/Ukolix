@@ -1,0 +1,23 @@
+export type Freq = 'daily' | 'weekly' | 'monthly' | 'yearly';
+export interface Repeat { freq: Freq; days?: number[]; day?: number }
+export interface Check { t: string; d: boolean }
+export interface Task {
+  id: string; group_id: string | null; owner: string; title: string; note: string; priority: 1 | 2 | 3;
+  due_date: string | null; due_time: string | null; remind: number | null; calendar: boolean; repeat: Repeat | null;
+  checklist: Check[]; done_at: string | null; done_by: string | null; deleted: boolean; created_at: string; updated_at: string;
+}
+export interface Group { id: string; name: string; owner: string; deleted: boolean; updated_at: string }
+export interface Member { group_id: string; user_id: string }
+export interface Settings {
+  theme: 'light' | 'dark' | 'auto'; remind: number | null; priority: 1 | 2 | 3;
+  morning: string | null; evening: string | null; readAloud: boolean;
+  order: string[]; boards: string[]; hidden: string[]; updated_at: string;
+}
+/** Co má aplikace udělat. Stejný tvar vrací umělá inteligence i rozbor přímo v zařízení. */
+export interface Action {
+  type: 'add' | 'update' | 'done' | 'undone' | 'delete' | 'brief' | 'evening' | 'undo' | 'yes' | 'no' | 'keep' | 'ask' | 'unknown';
+  task?: number | null; title?: string | null; note?: string | null; group?: string | null; priority?: number | null;
+  date?: string | null; time?: string | null; clear_date?: boolean; remind?: number | null; calendar?: boolean | null;
+  repeat?: string | null; repeat_days?: number[] | null; repeat_day?: number | null; checklist?: string[] | null; question?: string | null;
+}
+export const PRIO: Record<number, string> = { 1: 'Nízká', 2: 'Střední', 3: 'Vysoká' };

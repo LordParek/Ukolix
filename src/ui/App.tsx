@@ -1,0 +1,90 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { App as Native } from '@capacitor/app';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { ANDROID, refreshDevice, startDevice, takeWidgetTicks } from '../core/device';
+import { bucket, iso, tasksWord, whenLabel, type Bucket } from '../core/dates';
+import { active, addGroup, alive, get, groupName, groupsOf, inGroup, isShared, moveGroup, NONE, partners, saveSettings, sorted, subscribe, toggle, useStore } from '../core/store';
+import { db, signIn, start, sync } from '../core/sync';
+import { PRIO, type Task } from '../core/types';
+import { Icon, NoteCard, postpone, Seg, TaskRow, Tick, Toast, type Go } from './bits';
+import { Detail, Groups, History, Settings } from './panels';
+import { Brief, Dictate, Evening, typed } from './voice';
+
+const NAMES: Record<Bucket, string> = { late: 'Po termínu', today: 'Dnes', tomorrow: 'Zítra', later: 'Později', none: 'Bez termínu' };
+const sections = (list: Task[], now: Date) => (Object.keys(NAMES) as Bucket[]).map((k) => ({ k, name: NAMES[k], items: list.filter((t) => bucket(t, now) === k) })).filter((x) => x.items.length);
+/** Hotové úkoly zůstanou do konce dne přeškrtnuté na svém místě. */
+const shown = (s = get()) => sorted(alive(s).filter((t) => !t.done_at || (iso(new Date(t.done_at)) === iso(new Date()) && t.due_date !== null && t.due_date <= iso(new Date()))));
+const useWide = () => { const q = '(min-width: 900px)', [w, set] = useState(matchMedia(q).matches); useEffect(() => { const m = matchMedia(q), f = () => set(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []); return w; };
+const useNow = () => { const [n, set] = useState(() => new Date()); useEffect(() => { const i = setInterval(() => set(new Date()), 30_000); return () => clearInterval(i); }, []); return n; };
+
+function Composer({ group, go }: { group: string | null; go: Go }) {
+  const [v, set] = useState(''), [busy, setBusy] = useState(false);
+  return <form className="comp" onSubmit={async (e) => { e.preventDefault(); const t = v.trim(); if (!t || busy) return; set(''); setBusy(true); try { await typed(t, group, go); } finally { setBusy(false); } }}><input className="in" value={v} onChange={(e) => set(e.target.value)} placeholder={busy ? 'Zapisuji' : 'Napsat úkol nebo příkaz'} aria-label="Napsat úkol nebo příkaz" enterKeyHint="done" /></form>;
+}
+const Empty = ({ first }: { first?: boolean }) => <p className="empty">{first ? 'Zatím tu nic není. Ťukněte na mikrofon a řekněte třeba „zavolat instalatérovi zítra v deset“.' : 'Žádné úkoly.'}</p>;
+
+function Phone({ go }: { go: Go }) {
+  const s = useStore(), now = useNow(), [tab, setTab] = useState<string>('*'), [page, setPage] = useState<'ukoly' | 'historie'>('ukoly'), groups = groupsOf(s), all = shown(s), loose = active(s).some((t) => inGroup(t, NONE, s));
+  const tabs: [string, string][] = [['*', 'Souhrn'], ...groups.map((g) => [g.id, g.name] as [string, string]), ...(loose ? [[NONE, 'Nezařazené'] as [string, string]] : [])], cur = tabs.some(([k]) => k === tab) ? tab : '*', list = cur === '*' ? all : all.filter((t) => inGroup(t, cur, s)), board = cur !== '*' && s.settings.boards.includes(cur || 'none');
+  const setBoard = (b: boolean) => { const k = cur || 'none'; saveSettings({ boards: b ? [...new Set([...s.settings.boards, k])] : s.settings.boards.filter((x) => x !== k) }); };
+  return <main className="phone">
+    <header className="row sp"><div className="grow"><h1 className="h1">{page === 'historie' ? 'Historie' : tabs.find(([k]) => k === cur)![1]}</h1><p className="mut" style={{ fontSize: 15 }}>{page === 'historie' ? 'Hotové úkoly a hledání' : cur === '*' ? 'Všechny skupiny podle data' : cur === NONE ? 'Úkoly bez skupiny' : isShared(cur, s) ? `Sdílíte: ${partners(cur, s).join(', ')}` : 'Jen vaše skupina'}</p></div>
+      <button className="icon" aria-label="Hledat" onClick={() => setPage('historie')}><Icon n="search" /></button><button className="icon" aria-label="Nastavení" onClick={() => go('nastaveni')}><Icon n="cog" /></button></header>
+    {page === 'ukoly' && <div className="tabs" role="group" aria-label="Co zobrazit">{tabs.map(([k, n]) => <button key={k} className="chip" aria-pressed={k === cur} onClick={(e) => { setTab(k); e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest' }); }}>{n}</button>)}<button className="chip" aria-label="Skupiny, pořadí a sdílení" onClick={() => go('skupiny')}><Icon n="plus" s={20} /></button></div>}
+    <div className="list stack">{page === 'historie' ? <History go={go} /> : <>
+      {cur === '*' ? <div className="two"><button className="btn s out" style={{ padding: 0, fontSize: 15 }} onClick={() => go('rano-cti')}><Icon n="sound" s={20} />Co mám dnes?</button><button className="btn s out" style={{ padding: 0, fontSize: 15 }} onClick={() => go('vecer')}><Icon n="moon" s={18} />Večerní úklid</button></div>
+        : <Seg label="Způsob zobrazení" v={board ? 'b' : 's'} set={(v) => setBoard(v === 'b')} opts={[['s', 'Seznam'], ['b', 'Nástěnka']]} />}
+      {!list.length ? <Empty first={!all.length} /> : board ? <div className="board">{list.map((t) => <NoteCard key={t.id} t={t} go={go} />)}</div>
+        : sections(list, now).map((x) => <section key={x.k} className="stack" style={{ gap: 8 }}><h2 className={`h3 ${x.k === 'late' ? 'red' : ''}`} style={{ fontSize: 15 }}>{x.name}</h2>{x.items.map((t) => <TaskRow key={t.id} t={t} go={go} showGroup={cur === '*'} />)}</section>)}</>}</div>
+    <div className="foot"><Toast />{page === 'ukoly' && <Composer group={cur === '*' || cur === NONE ? null : cur} go={go} />}</div>
+    <nav className="nav"><button aria-current={page === 'ukoly' ? 'page' : undefined} onClick={() => setPage('ukoly')}>Úkoly</button><button className="mic" aria-label="Diktovat" onClick={() => go(cur === '*' || cur === NONE || page === 'historie' ? 'diktovat' : 'diktovat/' + cur)}><Icon n="mic" s={27} /></button><button aria-current={page === 'historie' ? 'page' : undefined} onClick={() => setPage('historie')}>Historie</button></nav>
+  </main>;
+}
+
+function Desk({ go }: { go: Go }) {
+  const s = useStore(), now = useNow(), [view, setView] = useState<'cols' | 'sum' | 'find' | 'hist'>('cols'), [ng, setNg] = useState<string | null>(null), groups = groupsOf(s), loose = active(s).some((t) => inGroup(t, NONE, s)), all = shown(s);
+  const cols = [...groups.map((g) => ({ id: g.id, name: g.name })), ...(loose || !groups.length ? [{ id: NONE, name: 'Nezařazené' }] : [])], key = (id: string) => id || 'none', on = cols.filter((c) => !s.settings.hidden.includes(key(c.id)));
+  const flip = (list: 'hidden' | 'boards', id: string, v: boolean) => saveSettings({ [list]: v ? [...new Set([...s.settings[list], key(id)])] : s.settings[list].filter((x) => x !== key(id)) });
+  return <main className="pc">
+    <header><h1 style={{ fontSize: 28 }}>Úkolix</h1><Seg main label="Pohled" v={view as 'cols'} set={setView} opts={[['cols', 'Skupiny vedle sebe'], ['sum' as 'cols', 'Souhrn']]} /><Composer group={null} go={go} /><button className="btn s" onClick={() => go('diktovat')}><Icon n="mic" s={20} />Diktovat</button>
+      <button className="plain" aria-current={view === 'find' ? 'page' : undefined} onClick={() => setView('find')}>Hledat</button><button className="plain" aria-current={view === 'hist' ? 'page' : undefined} onClick={() => setView('hist')}>Historie</button><button className="plain" onClick={() => go('nastaveni')}>Nastavení</button></header>
+    <Toast />
+    {(view === 'cols' || view === 'sum') && <div className="row wrap"><span className="mut small">Zobrazit skupiny</span>{cols.map((c) => <label className="check" key={c.id}><input type="checkbox" checked={on.includes(c)} onChange={(e) => flip('hidden', c.id, !e.target.checked)} />{c.name}</label>)}
+      {ng === null ? <button className="link" onClick={() => setNg('')}>Nová skupina</button> : <form onSubmit={(e) => { e.preventDefault(); if (addGroup(ng)) setNg(null); }}><input className="in" style={{ minHeight: 44, width: 220 }} autoFocus value={ng} onChange={(e) => setNg(e.target.value)} onBlur={() => !ng && setNg(null)} placeholder="Název a Enter" aria-label="Název nové skupiny" /></form>}<button className="link" onClick={() => go('skupiny')}>Sdílení</button>
+      <span className="grow" /><button className="btn s out" onClick={() => go('rano-cti')}><Icon n="sound" s={20} />Co mám dnes?</button><button className="btn s out" onClick={() => go('vecer')}><Icon n="moon" s={18} />Večerní úklid</button></div>}
+    {view === 'cols' && <div className="cols">{on.map((c) => { const items = all.filter((t) => inGroup(t, c.id, s)), b = s.settings.boards.includes(key(c.id)), i = groups.findIndex((g) => g.id === c.id); return <section className="colm" key={c.id} aria-label={c.name}>
+      <div className="row sp wrap"><div className="grow"><h2 style={{ fontSize: 22, lineHeight: '28px' }}>{c.name}</h2><p className="mut small">{tasksWord(items.filter((t) => !t.done_at).length)}{c.id && isShared(c.id, s) ? `, ${partners(c.id, s).join(', ')}` : ''}</p></div><Seg small label="Způsob zobrazení" v={b ? 'b' : 's'} set={(v) => flip('boards', c.id, v === 'b')} opts={[['s', 'Seznam'], ['b', 'Nástěnka']]} />{c.id && <span className="row" style={{ gap: 0 }}><button className="icon bare" style={{ width: 34 }} aria-label={`Posunout ${c.name} doleva`} disabled={i < 1} onClick={() => moveGroup(c.id, -1)}><Icon n="left" s={19} /></button><button className="icon bare" style={{ width: 34 }} aria-label={`Posunout ${c.name} doprava`} disabled={i === groups.length - 1} onClick={() => moveGroup(c.id, 1)}><Icon n="right" s={19} /></button></span>}</div>
+      {b ? <div className="board">{items.map((t) => <NoteCard key={t.id} t={t} go={go} />)}</div> : items.map((t) => <TaskRow key={t.id} t={t} go={go} />)}<ColumnAdd id={c.id} go={go} /></section>; })}</div>}
+    {view === 'sum' && (() => { const list = all.filter((t) => on.some((c) => inGroup(t, c.id, s))); return list.length ? <div className="stack">{sections(list, now).map((x) => <section className="day" key={x.k}><h2 className={x.k === 'late' ? 'red' : ''}>{x.name}</h2><div className={`box ${x.k === 'today' ? 'today' : ''}`}>{x.items.map((t) => <div className={`tr ${t.done_at ? 'done' : ''}`} key={t.id}><Tick t={t} /><button className="open" onClick={() => go('ukol/' + t.id)}>{t.title}</button><span className="g">{groupName(t.group_id, s)}</span><span className="w">{x.k === 'today' || x.k === 'tomorrow' ? t.due_time?.replace(/^0/, '') ?? 'kdykoli' : whenLabel(t, iso(now))}</span><span className={`pr p${t.priority}`}>{PRIO[t.priority]}</span></div>)}</div></section>)}</div> : <Empty first={!all.length} />; })()}
+    {view === 'hist' && <><h2 className="h2">Historie hotových úkolů</h2><History go={go} /></>}{view === 'find' && <><h2 className="h2">Hledat ve všech úkolech</h2><History key="f" find go={go} /></>}
+  </main>;
+}
+function ColumnAdd({ id, go }: { id: string; go: Go }) { const [v, set] = useState(''); return <form onSubmit={(e) => { e.preventDefault(); const t = v.trim(); set(''); if (t) typed(t, id || null, go); }}><input className="in" value={v} onChange={(e) => set(e.target.value)} placeholder="Přidat úkol sem" aria-label="Přidat úkol do skupiny" /></form>; }
+
+function Login() {
+  const [make, setMake] = useState(false), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  return <main className="log stack"><h1 className="h1">Úkolix</h1><p className="mut">Na mobilu i na počítači se přihlaste stejným e-mailem. Úkoly pak uvidíte na obou.</p>
+    <form className="stack" onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); setBusy(true); setMsg(await signIn(String(f.get('email')).trim(), String(f.get('password')), make ? String(f.get('name')) : null)); setBusy(false); }}>
+      {make && <label className="h3">Jméno<input className="in" name="name" autoComplete="given-name" required /></label>}<label className="h3">E-mail<input className="in" name="email" type="email" autoComplete="email" required /></label><label className="h3">Heslo<input className="in" name="password" type="password" minLength={8} autoComplete={make ? 'new-password' : 'current-password'} required /></label>
+      {msg && <p role="alert" className="red h3">{msg}</p>}<button className="btn" disabled={busy}>{make ? 'Založit účet' : 'Přihlásit se'}</button></form><button className="link" onClick={() => { setMake(!make); setMsg(''); }}>{make ? 'Účet už mám' : 'Založit nový účet'}</button></main>;
+}
+
+export default function App() {
+  const s = useStore(), wide = useWide(), quick = location.hash.startsWith('#rychle'), [at, setAt] = useState<string | null>(null), [round, setRound] = useState(0);
+  const go: Go = useCallback((to) => { if (location.hash.startsWith('#rychle') && to) { window.ukolix?.openMain(to); window.ukolix?.hideQuick(); return; } setAt(to); }, []), close = useCallback(() => { setAt(null); }, []), hide = useCallback(() => window.ukolix?.hideQuick(), []);
+  useEffect(() => { start().then(startDevice); const off = subscribe(refreshDevice); return off; }, []);
+  useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), f = () => document.documentElement.classList.toggle('dark', s.settings.theme === 'dark' || (s.settings.theme === 'auto' && m.matches)); f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [s.settings.theme]);
+  const alarm = useCallback((to: string) => go(to === 'rano' && get().settings.readAloud ? 'rano-cti' : to === 'vecer' && get().settings.readAloud ? 'vecer-cti' : to), [go]);
+  useEffect(() => { window.ukolix?.onGo(alarm); window.ukolix?.onQuick(() => setRound((n) => n + 1)); const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (quick) hide(); else setAt(null); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+  useEffect(() => { if (!ANDROID || !s.user) return; const offs = [
+    Native.addListener('appUrlOpen', ({ url }) => go(url.replace(/^ukolix:\/\//, '').replace(/\/$/, '') || null)), Native.addListener('resume', () => { takeWidgetTicks().then(() => sync()); refreshDevice(); }),
+    Native.addListener('backButton', () => setAt((x) => { if (x === null) Native.minimizeApp(); return null; })),
+    LocalNotifications.addListener('localNotificationActionPerformed', ({ actionId, notification: n }) => { const t = n.extra?.task && get().tasks[n.extra.task]; if (actionId === 'hotovo' && t) { if (!t.done_at) toggle(t.id); } else if (actionId === 'zitra' && t) postpone(t); else if (n.extra?.go) alarm(n.extra.go); })];
+    takeWidgetTicks(); Native.getLaunchUrl().then((u) => u?.url && go(u.url.replace(/^ukolix:\/\//, '').replace(/\/$/, '') || null));
+    return () => { offs.forEach((o) => o.then((h) => h.remove())); }; }, [s.user?.id]);
+  const layer = useMemo(() => { if (!at) return null; const [a, b] = at.split('/');
+    return a === 'ukol' ? <Detail key={b} id={b} close={close} /> : a === 'skupiny' ? <Groups close={close} /> : a === 'nastaveni' ? <Settings close={close} go={go} /> : a === 'diktovat' ? <Dictate close={close} go={go} group={b ?? null} /> : a.startsWith('rano') ? <Brief key={at} close={close} read={a === 'rano-cti'} /> : a.startsWith('vecer') ? <Evening key={at} close={close} read={a === 'vecer-cti'} /> : null; }, [at]);
+  if (!s.ready) return null; if (!s.user && db) return quick ? <main className="log"><p>Nejdřív se přihlaste v hlavním okně.</p></main> : <Login />;
+  if (quick) return round ? <Dictate key={round} quick close={hide} go={go} /> : null;
+  return <>{wide ? <Desk go={go} /> : <Phone go={go} />}{layer}</>;
+}

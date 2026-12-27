@@ -1,0 +1,83 @@
+name: Sestavit Úkolix
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: sestaveni, cancel-in-progress: true }
+env:
+  VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+  VITE_SUPABASE_KEY: ${{ vars.SUPABASE_KEY }}
+jobs:
+  testy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npm run typecheck && npm test
+  windows:
+    needs: testy
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm version 1.0.${{ github.run_number }} --no-git-tag-version --allow-same-version
+      - run: npm ci
+      - run: npm run windows
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: false }
+      - uses: actions/upload-artifact@v7
+        with: { name: windows, path: release/Ukolix-Windows.exe, if-no-files-found: error }
+  android:
+    needs: testy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npm run android
+      - name: Podepsat a sestavit
+        run: |
+          if [ -z "$KEYSTORE" ]; then echo "::error::Chybí tajný údaj ANDROID_KEYSTORE."; exit 1; fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/ukolix.jks"
+          export KEYSTORE_FILE="$RUNNER_TEMP/ukolix.jks"
+          chmod +x android/gradlew && cd android && ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../Ukolix-Android.apk
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+      - uses: actions/upload-artifact@v7
+        with: { name: android, path: Ukolix-Android.apk, if-no-files-found: error }
+  vydat:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { merge-multiple: true }
+      - run: >-
+          gh release create "v1.0.${{ github.run_number }}" Ukolix-Windows.exe Ukolix-Android.apk
+          --repo "$GITHUB_REPOSITORY" --title "Úkolix 1.0.${{ github.run_number }}"
+          --notes "Do počítače Ukolix-Windows.exe, do telefonu Ukolix-Android.apk." --latest
+        env: { GH_TOKEN: "${{ github.token }}" }
+  web:
+    needs: testy
+    if: vars.WEB == '1'
+    runs-on: ubuntu-latest
+    environment: { name: github-pages }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: dist }
+      - uses: actions/deploy-pages@v5

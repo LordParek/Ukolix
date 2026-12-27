@@ -1,0 +1,92 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ANDROID, DESKTOP } from '../core/device';
+import { norm } from '../core/parse';
+import { addDays, DAYS, iso, remindLabel, repeatLabel, SHORT, tasksWord, weekday, whenLabel } from '../core/dates';
+import { addGroup, active, alive, change, doneThisWeek, editGroup, get, groupName, groupsOf, isShared, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
+import { db, invite, join, leave, signOut } from '../core/sync';
+import { PRIO, type Freq, type Task } from '../core/types';
+import { Icon, Seg, Sheet, Switch, Tick, type Go } from './bits';
+
+const REMIND = [null, 0, 10, 30, 60, 180, 1440, 2880];
+const opt = (list: (number | null)[], v: number | null) => (list.includes(v) ? list : [...list, v]).map((m) => <option key={String(m)} value={String(m)}>{remindLabel(m)}</option>);
+const num = (v: string) => (v === 'null' ? null : +v);
+
+export function Detail({ id, close }: { id: string; close: () => void }) {
+  const s = useStore(), t = s.tasks[id], [item, setItem] = useState(''), [title, setTitle] = useState(t?.title ?? ''), [note, setNote] = useState(t?.note ?? '');
+  useEffect(() => { if (t) setTitle(t.title); }, [t?.title]); useEffect(() => { if (t) setNote(t.note); }, [t?.note]);
+  if (!t || t.deleted) return <Sheet title="Úkol" close={close}><p>Tenhle úkol už neexistuje.</p></Sheet>;
+  const up = (p: Partial<Task>) => patch(id, p), today = iso(new Date()), tomorrow = addDays(today, 1), r = t.repeat, at = t.due_date ?? today;
+  const save = () => { const p: Partial<Task> = {}; if (title.trim() && title.trim() !== t.title) p.title = title.trim().slice(0, 500); if (note !== t.note) p.note = note; if (Object.keys(p).length) up(p); };
+  const due = (d: string | null) => up(d ? { due_date: d } : { due_date: null, due_time: null, calendar: false, repeat: null });
+  const freq = (f: Freq | '') => up({ due_date: f ? at : t.due_date, repeat: !f ? null : f === 'weekly' ? { freq: f, days: [weekday(at)] } : f === 'monthly' ? { freq: f, day: +at.slice(8) } : { freq: f } });
+  const inField = { width: 'auto', minHeight: 44 } as const;
+  return <Sheet title="Úkol" close={() => { save(); close(); }} label="Zpět">
+    <textarea className="in h2" rows={1} style={{ fontSize: 24, lineHeight: '30px', fieldSizing: 'content' } as object} aria-label="Název úkolu" value={title} onChange={(e) => setTitle(e.target.value.replace(/\n/g, ' '))} onBlur={save} />
+    <textarea className="in" rows={2} aria-label="Popis úkolu" placeholder="Přidat popis" value={note} onChange={(e) => setNote(e.target.value)} onBlur={save} />
+    <div className="prio" role="group" aria-label="Priorita">{([1, 2, 3] as const).map((p) => <button key={p} className={`p${p}`} aria-pressed={t.priority === p} onClick={() => up({ priority: p })}>{PRIO[p]}</button>)}</div>
+    <div className="card" style={{ padding: '4px 16px' }}>
+      <label className="line"><span className="mut">Skupina</span><select value={t.group_id && s.groups[t.group_id] ? t.group_id : ''} onChange={(e) => up({ group_id: e.target.value || null })}><option value="">Nezařazené</option>{groupsOf(s).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
+      <div className="line"><span className="mut">Termín</span><b>{whenLabel(t, today)}</b></div>
+      <div className="stack" style={{ gap: 8, paddingBottom: 12 }}>
+        <div className="chips"><button className="chip" aria-pressed={t.due_date === today} onClick={() => due(today)}>Dnes</button><button className="chip" aria-pressed={t.due_date === tomorrow} onClick={() => due(tomorrow)}>Zítra</button><button className="chip" aria-pressed={!t.due_date} onClick={() => due(null)}>Bez termínu</button></div>
+        <div className="row wrap"><label className="small mut grow">Den<br /><input className="in" style={{ minHeight: 44 }} type="date" value={t.due_date ?? ''} onChange={(e) => due(e.target.value || null)} /></label><label className="small mut grow">Čas<br /><input className="in" style={{ minHeight: 44 }} type="time" value={t.due_time ?? ''} onChange={(e) => up({ due_time: e.target.value || null, due_date: t.due_date ?? today })} /></label></div>
+      </div>
+      <label className="line"><span className="mut">Upozornění</span>{t.due_time ? <select value={String(t.remind)} onChange={(e) => up({ remind: num(e.target.value) })}>{opt(REMIND, t.remind)}</select> : <b>{t.due_date ? 'žádné, chybí čas' : 'žádné'}</b>}</label>
+      <div className="line"><span className="mut">{t.due_date ? 'Přidat do kalendáře' : 'Do kalendáře jen s termínem'}</span><Switch label="Přidat do kalendáře" on={t.calendar} off={!t.due_date} set={(v) => up({ calendar: v })} /></div>
+      <div className="line"><span className="mut">Opakovaný úkol</span><Switch label="Opakovaný úkol" on={!!r} set={(v) => freq(v ? 'weekly' : '')} /></div>
+      {r && <div className="stack" style={{ gap: 10, paddingBottom: 14 }}><Seg small label="Jak často" v={r.freq} set={(f) => freq(f)} opts={[['daily', 'Denně'], ['weekly', 'Týdně'], ['monthly', 'Měsíčně'], ['yearly', 'Ročně']]} />
+        {r.freq === 'weekly' && <div className="days" role="group" aria-label="Dny v týdnu">{SHORT.map((n, i) => <button key={n} aria-label={DAYS[i]} aria-pressed={!!r.days?.includes(i)} onClick={() => { const d = r.days?.includes(i) ? r.days.filter((x) => x !== i) : [...(r.days ?? []), i].sort(); if (d.length) up({ repeat: { ...r, days: d } }); }}>{n}</button>)}</div>}
+        {r.freq === 'monthly' && <div className="days" role="group" aria-label="Den v měsíci">{Array.from({ length: 31 }, (_, i) => <button key={i} aria-pressed={r.day === i + 1} onClick={() => up({ repeat: { ...r, day: i + 1 } })}>{i + 1}</button>)}</div>}
+        <p className="small" style={{ color: 'var(--acc)', fontWeight: 600 }}>{repeatLabel(r)}{(r.day ?? 0) > 28 ? '. V kratším měsíci poslední den.' : ''}</p></div>}
+    </div>
+    <div className="card"><h2 className="h3">Checklist{t.checklist.length ? `, hotovo ${t.checklist.filter((c) => c.d).length} z ${t.checklist.length}` : ''}</h2>
+      {t.checklist.map((c, i) => <div className="row" key={i}><label className="row grow" style={{ minHeight: 44 }}><input type="checkbox" checked={c.d} style={{ width: 20, height: 20, accentColor: 'var(--btn)' }} onChange={() => up({ checklist: t.checklist.map((x, j) => (j === i ? { ...x, d: !x.d } : x)) })} /><span style={{ textDecoration: c.d ? 'line-through' : undefined }}>{c.t}</span></label><button className="link small" aria-label={`Odebrat ${c.t}`} onClick={() => up({ checklist: t.checklist.filter((_, j) => j !== i) })}>Odebrat</button></div>)}
+      <form onSubmit={(e) => { e.preventDefault(); if (item.trim()) { up({ checklist: [...t.checklist, { t: item.trim(), d: false }] }); setItem(''); } }}><input className="in" style={{ marginTop: 8 }} value={item} onChange={(e) => setItem(e.target.value)} placeholder="Přidat položku a Enter" aria-label="Přidat položku" /></form></div>
+    <div className="two"><button className="btn" onClick={() => { save(); toggle(id); close(); }}>{t.done_at ? 'Vrátit mezi úkoly' : 'Hotovo'}</button><button className="btn alt" onClick={() => { say(`Opravdu smazat úkol ${t.title}?`, false, { id }); close(); }}>Smazat</button></div>
+    {t.done_at && <p className="mut small">Dokončeno {new Date(t.done_at).toLocaleString('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })}{t.done_by && t.done_by !== s.user?.id ? `, ${s.names[t.done_by] || 'druhý člověk'}` : ''}</p>}
+    <span hidden style={inField} />
+  </Sheet>;
+}
+
+export function Groups({ close }: { close: () => void }) {
+  const s = useStore(), list = groupsOf(s), [name, setName] = useState(''), [code, setCode] = useState(''), [made, setMade] = useState<{ id: string; code: string } | null>(null), [msg, setMsg] = useState(''), [ren, setRen] = useState<string | null>(null);
+  const share = async (id: string) => { setMsg(''); try { setMade({ id, code: await invite(id) }); } catch (e) { setMsg((e as Error).message); } };
+  const text = (c: string) => `${c.slice(0, 5)}-${c.slice(5)}`;
+  const send = async (id: string, c: string) => { const t = `Přidej se ke mně v Úkolixu do skupiny ${groupName(id)}. Kód pozvánky: ${text(c)}`; try { if (navigator.share && !DESKTOP) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); setMsg('Pozvánka je zkopírovaná, stačí ji vložit do zprávy.'); } } catch { /* zavřeno */ } };
+  return <Sheet title="Skupiny" close={close} label="Hotovo">
+    <p className="mut small">Šipkami změníte pořadí. Stejné pořadí je na mobilu i na počítači.</p>{msg && <p role="status" className="h3">{msg}</p>}
+    {list.map((g, i) => <div className="card" key={g.id} style={{ padding: '10px 8px 10px 16px' }}><div className="row"><div className="grow"><h2 className="h3" style={{ fontSize: 18 }}>{g.name}</h2><p className="mut small">{tasksWord(active(s).filter((t) => t.group_id === g.id).length)}{isShared(g.id, s) ? `, s vámi ${partners(g.id, s).join(', ')}` : ', jen vy'}</p></div>
+      <button className="icon bare" aria-label={`Posunout ${g.name} výš`} disabled={!i} onClick={() => moveGroup(g.id, -1)}><Icon n="up" /></button><button className="icon bare" aria-label={`Posunout ${g.name} níž`} disabled={i === list.length - 1} onClick={() => moveGroup(g.id, 1)}><Icon n="down" /></button></div>
+      <div className="row wrap" style={{ gap: 16 }}>{db && <button className="link" onClick={() => share(g.id)}>Sdílet</button>}<button className="link" onClick={() => setRen(ren === g.id ? null : g.id)}>Přejmenovat</button>{g.owner === s.user?.id ? <button className="link" onClick={() => { const n = alive(s).filter((t) => t.group_id === g.id && !t.done_at).length; if (confirm(`Smazat skupinu ${g.name}?${n ? ` ${tasksWord(n)} se přesune do Nezařazených${isShared(g.id, s) ? ' u vás a druhému zmizí' : ''}.` : ''}`)) editGroup(g.id, { deleted: true }); }}>Smazat</button> : <button className="link" onClick={() => { if (confirm(`Odejít ze skupiny ${g.name}?`)) leave(g.id).catch((e) => setMsg(e.message)); }}>Odejít</button>}</div>
+      {ren === g.id && <form style={{ paddingRight: 8 }} onSubmit={(e) => { e.preventDefault(); const v = new FormData(e.currentTarget).get('n') as string; if (v.trim()) editGroup(g.id, { name: v.trim().slice(0, 60) }); setRen(null); }}><input className="in" name="n" defaultValue={g.name} autoFocus aria-label="Nový název skupiny" /></form>}
+      {made?.id === g.id && <div className="stack" style={{ gap: 8, padding: '8px 8px 6px 0' }}><p>Kód pozvánky: <b style={{ fontSize: 20, letterSpacing: 1 }}>{text(made.code)}</b></p><p className="mut small">Platí 7 dní. Druhý ho zadá tady ve Skupinách. Uvidí jen tuhle skupinu.</p><button className="btn s out" onClick={() => send(g.id, made.code)}>Poslat pozvánku</button></div>}
+    </div>)}
+    <form onSubmit={(e) => { e.preventDefault(); if (addGroup(name)) setName(''); }}><input className="in" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nová skupina, napište název a Enter" aria-label="Název nové skupiny" /></form>
+    {db && <form className="row" onSubmit={async (e) => { e.preventDefault(); try { const id = await join(code); setCode(''); setMsg(`Jste ve skupině ${groupName(id)}.`); } catch (x) { setMsg((x as Error).message); } }}><input className="in" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Mám kód pozvánky" aria-label="Kód pozvánky" autoCapitalize="characters" /><button className="btn s" disabled={code.replace(/[^a-z0-9]/gi, '').length < 10}>Přidat se</button></form>}
+  </Sheet>;
+}
+
+export function Settings({ close, go }: { close: () => void; go: Go }) {
+  const s = useStore(), v = s.settings;
+  const Hour = ({ k, label }: { k: 'morning' | 'evening'; label: string }) => <div className="line"><span className="mut">{label}</span><span className="row">{v[k] && <input className="in" style={{ width: 'auto', minHeight: 44 }} type="time" aria-label={`${label}, čas`} value={v[k]!} onChange={(e) => e.target.value && saveSettings({ [k]: e.target.value })} />}<Switch label={label} on={!!v[k]} set={(on) => saveSettings({ [k]: on ? (k === 'morning' ? '07:30' : '20:00') : null })} /></span></div>;
+  return <Sheet title="Nastavení" close={close} label="Hotovo">
+    <section className="card stack" style={{ gap: 12 }}><h2 className="h3">Vzhled</h2><Seg label="Vzhled" v={v.theme} set={(theme) => saveSettings({ theme })} opts={[['light', 'Světlý'], ['dark', 'Tmavý'], ['auto', DESKTOP ? 'Podle Windows' : 'Podle telefonu']]} /></section>
+    <section className="card"><h2 className="h3">Nové úkoly</h2><label className="line"><span className="mut">Upozornění</span><select value={String(v.remind)} onChange={(e) => saveSettings({ remind: num(e.target.value) })}>{opt(REMIND, v.remind)}</select></label><label className="line"><span className="mut">Priorita</span><select value={v.priority} onChange={(e) => saveSettings({ priority: +e.target.value as 1 })}>{[1, 2, 3].map((p) => <option key={p} value={p}>{PRIO[p].toLowerCase()}</option>)}</select></label></section>
+    <section className="card"><h2 className="h3">Ráno a večer</h2><Hour k="morning" label="Ranní shrnutí" /><Hour k="evening" label="Večerní úklid" /><div className="line"><span className="mut">Po ťuknutí číst nahlas</span><Switch label="Po ťuknutí číst nahlas" on={v.readAloud} set={(readAloud) => saveSettings({ readAloud })} /></div></section>
+    <section className="card"><h2 className="h3">Kalendář</h2><p className="mut small" style={{ marginTop: 6 }}>{ANDROID ? 'Úkoly, u kterých zapnete „Přidat do kalendáře“, se zapíšou do kalendáře v tomto telefonu, takže i do Googlu.' : 'Úkoly, u kterých zapnete „Přidat do kalendáře“, zapíše do Google kalendáře váš telefon s Androidem.'}</p></section>
+    {DESKTOP && <section className="card"><h2 className="h3">Rychlé diktování</h2><p className="mut small" style={{ marginTop: 6 }}>Kdekoli ve Windows zmáčkněte {window.ukolix!.shortcut}.</p></section>}
+    <button className="btn alt" onClick={() => go('skupiny')}>Skupiny, pořadí a sdílení</button>
+    <section className="card">{db ? <><h2 className="h3">Účet</h2><p className="mut small" style={{ margin: '6px 0' }}>{s.user?.email}. {Object.keys(s.dirty).length ? 'Některé změny čekají na odeslání.' : s.online ? 'Vše je uložené a synchronizované.' : 'Teď bez připojení.'}</p><button className="link" onClick={signOut}>Odhlásit se</button></> : <><h2 className="h3">Zkušební verze</h2><p className="mut small" style={{ marginTop: 6 }}>Úkoly zůstávají jen v tomhle zařízení. Propojení se zapne po založení úložiště.</p></>}</section>
+  </Sheet>;
+}
+
+export function History({ go, find }: { go: Go; find?: boolean }) {
+  const s = useStore(), [q, setQ] = useState(''), week = doneThisWeek(), max = Math.max(1, ...week), total = week.reduce((a, b) => a + b, 0), now = weekday(iso(new Date()));
+  const list = useMemo(() => { const w = norm(q).split(/\s+/).filter(Boolean); return alive(s).filter((t) => (w.length || find ? true : !!t.done_at) && w.every((x) => norm([t.title, t.note, groupName(t.group_id, s), ...t.checklist.map((c) => c.t)].join(' ')).includes(x))).sort((a, b) => +!!a.done_at - +!!b.done_at || (b.done_at ?? '').localeCompare(a.done_at ?? '') || (a.due_date ?? '9').localeCompare(b.due_date ?? '9')).slice(0, 200); }, [s, q, find]);
+  return <div className="stack" style={{ maxWidth: 820, width: '100%' }}>
+    {!find && <section className="card"><h2 className="h3" style={{ fontSize: 19 }}>Tento týden {total} {total === 1 ? 'hotový' : total > 1 && total < 5 ? 'hotové' : 'hotových'}</h2><div className="bars" role="img" aria-label={week.map((n, i) => `${DAYS[i]} ${n}`).join(', ')}>{week.map((n, i) => <div key={i} className={i === now ? 'now' : ''}><b>{n}</b><i style={{ height: 4 + (n / max) * 60 }} />{SHORT[i]}</div>)}</div></section>}
+    <input className="in" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Hledat, třeba instalatér" aria-label="Hledat ve všech úkolech" autoFocus={find} />
+    {list.length ? <div className="day"><div className="box" style={{ paddingRight: 14 }}>{list.map((t) => <div key={t.id} className={`tr ${t.done_at ? 'done' : ''}`}><Tick t={t} /><button className="open" onClick={() => go('ukol/' + t.id)}>{t.title}</button><span className="small mut">{groupName(t.group_id, s)}, {t.done_at ? `hotovo ${whenLabel({ due_date: iso(new Date(t.done_at)), due_time: null }, iso(new Date()))}${t.done_by && t.done_by !== s.user?.id ? `, ${s.names[t.done_by] || 'druhý člověk'}` : ''}` : whenLabel(t, iso(new Date()))}</span></div>)}</div></div> : <p className="empty">{q ? 'Nic takového tu není. Zkuste jiné slovo.' : 'Zatím tu nic není. Hotové úkoly se ukládají sem.'}</p>}
+  </div>;
+}
+export { change, get };

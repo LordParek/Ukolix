@@ -1,0 +1,67 @@
+{
+  "name": "ukolix",
+  "productName": "Úkolix",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Úkoly hlasem, pro mobil i počítač",
+  "author": "Úkolix",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build",
+    "build:web": "vite build --base=./",
+    "android": "vite build && cap sync android",
+    "windows": "vite build && electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@fontsource/figtree": "^6.0.0",
+    "@supabase/supabase-js": "^2.121.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "build": {
+    "appId": "cz.ukolix.app",
+    "productName": "Úkolix",
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Ukolix-Windows.${ext}",
+      "shortcutName": "Úkolix",
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "dependencies": {}
+}

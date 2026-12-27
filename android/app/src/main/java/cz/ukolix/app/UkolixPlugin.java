@@ -1,0 +1,344 @@
+package cz.ukolix.app;
+
+import android.Manifest;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.CalendarContract;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.TimeZone;
+
+/** Diktování, čtení nahlas, widget a kalendář. */
+@CapacitorPlugin(
+    name = "Ukolix",
+    permissions = {
+        @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }),
+        @Permission(alias = "calendar", strings = { Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR })
+    }
+)
+public class UkolixPlugin extends Plugin {
+
+    private SpeechRecognizer recognizer;
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private PluginCall speaking;
+
+    // ---- diktování
+    @PluginMethod
+    public void listen(PluginCall call) {
+        if (getPermissionState("mic") != PermissionState.GRANTED) {
+            requestPermissionForAlias("mic", call, "micResult");
+            return;
+        }
+        startListening(call);
+    }
+
+    @PermissionCallback
+    private void micResult(PluginCall call) {
+        if (getPermissionState("mic") == PermissionState.GRANTED) startListening(call);
+        else call.reject("Bez přístupu k mikrofonu nejde diktovat. Povolte ho v nastavení telefonu.");
+    }
+
+    private void startListening(PluginCall call) {
+        if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
+            call.reject("V telefonu chybí rozpoznávání řeči. Nainstalujte aplikaci Google.");
+            return;
+        }
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, call.getString("language", "cs-CZ"));
+        intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+        getActivity().runOnUiThread(() -> {
+            try {
+                release();
+                recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
+                recognizer.setRecognitionListener(new Listener(recognizer));
+                recognizer.startListening(intent);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Diktování se nepodařilo spustit.", e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void stopListening(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            if (recognizer != null) recognizer.stopListening();
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void cancelListening(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            release();
+            call.resolve();
+        });
+    }
+
+    private void release() {
+        if (recognizer != null) {
+            recognizer.cancel();
+            recognizer.destroy();
+            recognizer = null;
+        }
+    }
+
+    private class Listener implements RecognitionListener {
+
+        private final SpeechRecognizer mine;
+
+        Listener(SpeechRecognizer mine) {
+            this.mine = mine;
+        }
+
+        private void send(JSObject data) {
+            if (mine == recognizer) notifyListeners("speech", data);
+        }
+
+        private String first(Bundle b) {
+            ArrayList<String> list = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            return list == null || list.isEmpty() || list.get(0) == null ? "" : list.get(0);
+        }
+
+        @Override
+        public void onReadyForSpeech(Bundle params) {}
+
+        @Override
+        public void onBeginningOfSpeech() {}
+
+        @Override
+        public void onRmsChanged(float db) {
+            JSObject o = new JSObject();
+            o.put("level", Math.max(0.0, Math.min(1.0, db / 10.0)));
+            send(o);
+        }
+
+        @Override
+        public void onBufferReceived(byte[] buffer) {}
+
+        @Override
+        public void onEndOfSpeech() {}
+
+        @Override
+        public void onPartialResults(Bundle b) {
+            String text = first(b);
+            if (!text.isEmpty()) {
+                JSObject o = new JSObject();
+                o.put("text", text);
+                send(o);
+            }
+        }
+
+        @Override
+        public void onResults(Bundle b) {
+            JSObject o = new JSObject();
+            o.put("text", first(b));
+            o.put("final", true);
+            send(o);
+        }
+
+        @Override
+        public void onError(int code) {
+            String text;
+            if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) text = "Nic jsem neslyšel.";
+            else if (code == SpeechRecognizer.ERROR_NETWORK || code == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || code == SpeechRecognizer.ERROR_SERVER) text =
+                "Diktování teď nemá internet. Pro diktování bez signálu si v aplikaci Google stáhněte češtinu.";
+            else if (code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) text = "Povolte Úkolixu mikrofon v nastavení telefonu.";
+            else text = "Diktování se přerušilo. Zkuste to znovu.";
+            JSObject o = new JSObject();
+            o.put("error", text);
+            send(o);
+        }
+
+        @Override
+        public void onEvent(int type, Bundle params) {}
+    }
+
+    // ---- čtení nahlas
+    @PluginMethod
+    public void speak(PluginCall call) {
+        endSpeech();
+        speaking = call;
+        if (ttsReady) {
+            say(call);
+            return;
+        }
+        if (tts != null) return; // hlas se právě připravuje, přečte poslední požadavek
+        tts = new TextToSpeech(getContext(), (status) -> {
+            if (status != TextToSpeech.SUCCESS) {
+                endSpeech();
+                tts = null;
+                return;
+            }
+            ttsReady = true;
+            tts.setLanguage(new Locale("cs", "CZ"));
+            tts.setOnUtteranceProgressListener(
+                new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String id) {}
+
+                    @Override
+                    public void onDone(String id) {
+                        if (speaking != null && id.equals(speaking.getCallbackId())) endSpeech();
+                    }
+
+                    @Override
+                    public void onError(String id) {
+                        endSpeech();
+                    }
+                }
+            );
+            if (speaking != null) say(speaking);
+        });
+    }
+
+    private void say(PluginCall call) {
+        if (tts.speak(call.getString("text", ""), TextToSpeech.QUEUE_FLUSH, null, call.getCallbackId()) != TextToSpeech.SUCCESS) endSpeech();
+    }
+
+    private void endSpeech() {
+        PluginCall c = speaking;
+        speaking = null;
+        if (c != null) c.resolve();
+    }
+
+    @PluginMethod
+    public void hush(PluginCall call) {
+        if (tts != null && ttsReady) tts.stop();
+        endSpeech();
+        call.resolve();
+    }
+
+    // ---- widget
+    @PluginMethod
+    public void setWidget(PluginCall call) {
+        WidgetData.save(getContext(), call.getString("json", "[]"));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void takeQueue(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("queue", WidgetData.takeQueue(getContext()));
+        call.resolve(o);
+    }
+
+    // ---- kalendář v telefonu (synchronizuje se do Googlu sám)
+    @PluginMethod
+    public void saveEvent(PluginCall call) {
+        if (getPermissionState("calendar") != PermissionState.GRANTED) {
+            requestPermissionForAlias("calendar", call, "calendarResult");
+            return;
+        }
+        writeEvent(call);
+    }
+
+    @PermissionCallback
+    private void calendarResult(PluginCall call) {
+        if (getPermissionState("calendar") == PermissionState.GRANTED) writeEvent(call);
+        else call.reject("Bez povolení nejde zapisovat do kalendáře.");
+    }
+
+    private void writeEvent(PluginCall call) {
+        try {
+            ContentResolver r = getContext().getContentResolver();
+            boolean allDay = Boolean.TRUE.equals(call.getBoolean("allDay", false));
+            ContentValues v = new ContentValues();
+            v.put(CalendarContract.Events.TITLE, call.getString("title", ""));
+            v.put(CalendarContract.Events.DESCRIPTION, call.getString("note", ""));
+            v.put(CalendarContract.Events.DTSTART, call.getData().getLong("start"));
+            v.put(CalendarContract.Events.DTEND, call.getData().getLong("end"));
+            v.put(CalendarContract.Events.ALL_DAY, allDay ? 1 : 0);
+            v.put(CalendarContract.Events.EVENT_TIMEZONE, allDay ? "UTC" : TimeZone.getDefault().getID());
+            String id = call.getString("id", null);
+            if (id == null || r.update(event(id), v, null, null) == 0) {
+                long calendar = findCalendar(r);
+                if (calendar < 0) {
+                    call.reject("V telefonu není kalendář, do kterého by šlo zapisovat.");
+                    return;
+                }
+                v.put(CalendarContract.Events.CALENDAR_ID, calendar);
+                Uri made = r.insert(CalendarContract.Events.CONTENT_URI, v);
+                if (made == null) {
+                    call.reject("Zápis do kalendáře se nepovedl.");
+                    return;
+                }
+                id = made.getLastPathSegment();
+            }
+            JSObject o = new JSObject();
+            o.put("id", id);
+            call.resolve(o);
+        } catch (Exception e) {
+            call.reject("Zápis do kalendáře se nepovedl.", e);
+        }
+    }
+
+    private static Uri event(String id) {
+        return ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, Long.parseLong(id));
+    }
+
+    private long findCalendar(ContentResolver r) {
+        String[] want = { CalendarContract.Calendars._ID, CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.Calendars.IS_PRIMARY };
+        long best = -1;
+        int score = -1;
+        try (
+            Cursor c = r.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                want,
+                CalendarContract.Calendars.VISIBLE + "=1 AND " + CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL + ">=" + CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR,
+                null,
+                CalendarContract.Calendars._ID
+            )
+        ) {
+            while (c != null && c.moveToNext()) {
+                int s = ("com.google".equals(c.getString(1)) ? 2 : 0) + (c.getInt(2) == 1 ? 1 : 0);
+                if (s > score) {
+                    score = s;
+                    best = c.getLong(0);
+                }
+            }
+        }
+        return best;
+    }
+
+    @PluginMethod
+    public void removeEvent(PluginCall call) {
+        try {
+            if (getPermissionState("calendar") == PermissionState.GRANTED) getContext().getContentResolver().delete(event(call.getString("id", "-1")), null, null);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Událost se nepodařilo smazat.", e);
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        release();
+        if (tts != null) tts.shutdown();
+        super.handleOnDestroy();
+    }
+}

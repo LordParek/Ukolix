@@ -1,0 +1,131 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { hush, listen, speak, type Ear } from '../core/device';
+import { parse, type Ctx } from '../core/parse';
+import { answerDelete, change, commitAdds, currentNote, get, groupName, groupsOf, numbered, perform, preview, say, sorted, undo, unfinished, useStore, briefing } from '../core/store';
+import { ask, context } from '../core/sync';
+import { addDays, dateLabel, iso, plural, remindLabel, repeatLabel, tasksWord, time, whenLabel } from '../core/dates';
+import { PRIO, type Action, type Task } from '../core/types';
+import { Icon, Seg, Sheet, type Go } from './bits';
+
+export async function understand(text: string, extra: { pending?: Action[]; current?: number } = {}, list = numbered(), given?: Action[] | null): Promise<Action[]> {
+  const ctx: Ctx = { now: new Date(), groups: groupsOf().map((g) => g.name), tasks: list.map((t, i) => ({ n: i + 1, title: t.title, group: groupName(t.group_id) })), ...extra };
+  const own = parse(text, ctx); if (own.length === 1 && ['yes', 'no', 'undo', 'brief', 'evening', 'keep'].includes(own[0].type)) return own; // krátké odpovědi nestojí za dotaz
+  const smart = given ?? (await ask({ text, context: context(extra, list) }))?.actions;
+  return smart?.length ? smart : own;
+}
+/** Věta napsaná do políčka: nové úkoly se uloží rovnou. */
+export async function typed(text: string, group: string | null, go: Go) {
+  const list = numbered(); let acts = parse(text, { now: new Date(), groups: groupsOf().map((g) => g.name), tasks: list.map((t, i) => ({ n: i + 1, title: t.title, group: groupName(t.group_id) })) });
+  if (currentNote()?.ask && ['yes', 'no'].includes(acts[0]?.type)) return answerDelete(acts[0].type === 'yes');
+  if (acts[0]?.type === 'no' && currentNote()?.undo) return void undo();
+  if (!(acts.length === 1 && acts[0].type === 'add' && acts[0].title === text.trim()[0]?.toUpperCase() + text.trim().slice(1) && text.trim().split(/\s+/).length < 4)) acts = await understand(text, {}, list);
+  const r = perform(acts, { list });
+  if (r.kind === 'adds') commitAdds(r.adds, group); else if (r.kind === 'undo') { if (!undo()) say('Není co vracet.'); } else if (r.kind === 'brief') go('rano'); else if (r.kind === 'evening') go('vecer'); else if (r.kind === 'yes' || r.kind === 'no') say('Teď není co potvrzovat.');
+}
+const Wave = ({ level }: { level: number }) => <div className="wave" aria-hidden>{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ height: 6 + Math.max(0, level * 42 * (0.35 + 0.65 * Math.abs(Math.sin(i * 1.7 + level * 9)))) }} />)}</div>;
+
+type Phase = 'listen' | 'think' | 'wait' | 'end';
+export function Dictate({ close, go, group = null, quick }: { close: () => void; go: Go; group?: string | null; quick?: boolean }) {
+  const [phase, setPhase] = useState<Phase>('listen'), [text, setText] = useState(''), [level, setLevel] = useState(0), [adds, setAdds] = useState<Action[]>([]), [info, setInfo] = useState(''), [deleting, setDeleting] = useState(false), [edit, setEdit] = useState('');
+  const ear = useRef<Ear | null>(null), alive = useRef(true), pend = useRef<Action[]>([]), last = useRef(''), turn = useRef(0), s = useStore();
+  const setPending = (a: Action[]) => { pend.current = a; setAdds(a); };
+  const finishUp = useCallback((ms = 900) => { setPhase('end'); setTimeout(() => alive.current && close(), ms); }, [close]);
+  const save = useCallback(() => { ear.current?.cancel(); const made = commitAdds(pend.current, group); setPending([]); setInfo(made.length === 1 ? 'Uloženo.' : `Uloženo: ${tasksWord(made.length)}.`); finishUp(); }, [group, finishUp]);
+
+  const take = useCallback(async (said: string, given?: Action[] | null): Promise<void> => {
+    setPhase('think'); setText(said); const list = numbered(), full = last.current ? `${last.current}, ${said}` : said;
+    const acts = await understand(full, pend.current.length ? { pending: pend.current } : {}, list, last.current ? undefined : given); if (!alive.current) return;
+    const kind = acts[0]?.type, open = currentNote();
+    if (open?.ask && (kind === 'yes' || kind === 'no')) { answerDelete(kind === 'yes'); setDeleting(false); setInfo(kind === 'yes' ? 'Smazáno.' : 'Úkol zůstává.'); return finishUp(); }
+    if (pend.current.length && kind === 'yes') return save();
+    if (pend.current.length && kind === 'no') { setPending([]); setInfo('Neuloženo.'); return finishUp(); }
+    if (!pend.current.length && kind === 'yes') return finishUp(0);
+    if (!pend.current.length && (kind === 'no' || kind === 'undo')) { setInfo(undo() ? 'Vráceno zpátky.' : 'Není co vracet.'); return finishUp(); }
+    if (pend.current.length && kind === 'unknown') { setInfo('Nerozuměl jsem. Řekněte „ulož“, nebo co opravit.'); return hear(true); }
+    const r = perform(acts, { list }); last.current = '';
+    if (r.kind === 'brief') return go('rano-cti'); if (r.kind === 'evening') return go('vecer');
+    if (r.kind === 'adds') { setPending(r.adds); setInfo(r.text); return hear(true); }
+    setInfo(r.text);
+    if (r.kind === 'ask') { setDeleting(true); await speak(r.text); return hear(true); }
+    if (r.kind === 'message') { if (acts.some((a) => a.type === 'ask')) last.current = full; await speak(r.text); return hear(true); }
+    return hear(true, true);
+  }, [go, save, finishUp]);
+
+  const hear = useCallback(async (again = false, thenClose = false): Promise<void> => {
+    if (!alive.current) return; const me = ++turn.current; setPhase('listen'); setLevel(0); if (!again) { setText(''); setInfo(''); }
+    const e = listen({ text: (t) => me === turn.current && setText(t), level: (n) => me === turn.current && setLevel(n) }); ear.current = e;
+    const h = await e.result; if (!alive.current || me !== turn.current) return;
+    if (h.audio) {
+      setPhase('think'); const list = numbered(), r = await ask({ audio: h.audio, mime: h.mime, context: context(pend.current.length ? { pending: pend.current } : {}, list) }); if (!alive.current || me !== turn.current) return;
+      if (r?.text) return take(r.text, r.actions); if (again) { if (thenClose) return finishUp(400); return setPhase('wait'); }
+      setInfo(r?.error ?? (r ? 'Nic jsem neslyšel.' : 'Přepis řeči potřebuje internet a přihlášení. Úkol můžete napsat.')); return setPhase('wait');
+    }
+    if (h.text) return take(h.text);
+    if (again) { if (thenClose) return finishUp(300); return setPhase('wait'); }
+    setInfo(/match|speech|neslyšel/i.test(h.error ?? '') || !h.error ? 'Nic jsem neslyšel.' : h.error!); setPhase('wait');
+  }, [take, finishUp]);
+
+  useEffect(() => { alive.current = true; hush(); say(''); hear(); return () => { alive.current = false; ear.current?.cancel(); hush(); }; }, []);
+  const today = iso(new Date()), rows = adds.map((a) => preview(a, group)), one = rows.length === 1 ? rows[0] : null;
+  const L = ({ k, v }: { k: string; v: string }) => <div className="line"><span className="mut">{k}</span><b>{v}</b></div>;
+  const body = <>
+    <div className="hear stack" aria-live="polite">
+      <div className="row sp"><h2 className="h3" style={{ fontSize: 18 }}>{phase === 'listen' ? 'Poslouchám' : phase === 'think' ? 'Přemýšlím' : phase === 'end' ? 'Hotovo' : 'Mikrofon je vypnutý'}</h2><button className="link" onClick={close}>{adds.length ? 'Zrušit' : 'Zavřít'}</button></div>
+      <p className="say">{text ? `„${text}“` : phase === 'listen' ? 'Řekněte, co mám zapsat.' : ''}</p><Wave level={phase === 'listen' ? level : 0} />
+      {phase === 'listen' ? <button className="btn s" style={{ background: '#8FD6C6', color: '#0B2F2A' }} onClick={() => ear.current?.stop()}>Domluvil jsem</button> : phase === 'wait' ? <button className="btn s" style={{ background: '#8FD6C6', color: '#0B2F2A' }} onClick={() => hear(adds.length > 0 || deleting)}><Icon n="mic" s={20} />Mluvit znovu</button> : null}
+    </div>
+    {info && <p className="h3" role="status">{info}</p>}
+    {one && <div><p className="mut small">Rozuměl jsem</p><h2 className="h2" style={{ marginBottom: 6 }}>{one.title}</h2><L k="Skupina" v={groupName(one.group_id)} /><L k="Priorita" v={PRIO[one.priority]} /><L k="Termín" v={whenLabel(one, today)} /><L k="Upozornění" v={one.due_time ? remindLabel(one.remind) : 'žádné'} />{one.repeat && <L k="Opakování" v={repeatLabel(one.repeat)} />}{one.checklist.length > 0 && <L k="Checklist" v={one.checklist.map((c) => c.t).join(', ')} />}<L k="Kalendář" v={one.calendar ? 'přidat' : 'nepřidávat'} /></div>}
+    {rows.length > 1 && <div><p className="mut small">Rozuměl jsem</p><h2 className="h2" style={{ marginBottom: 6 }}>{plural(rows.length, 'nový úkol', 'nové úkoly', 'nových úkolů')}</h2>{rows.map((t) => <div className="line" key={t.id}><b style={{ textAlign: 'left' }}>{t.title}</b><span className="mut" style={{ textAlign: 'right' }}>{groupName(t.group_id)}, {whenLabel(t, today)}</span></div>)}</div>}
+    {adds.length > 0 && phase !== 'end' && <><button className="btn" onClick={save}>{adds.length === 1 ? 'Uložit úkol' : `Uložit ${tasksWord(adds.length)}`}</button><p className="mut small" style={{ textAlign: 'center' }}>Stačí říct „ulož“. Opravíte to taky hlasem, třeba „ne, až v pátek“.</p></>}
+    {deleting && phase !== 'end' && <div className="two"><button className="btn" onClick={() => { ear.current?.cancel(); answerDelete(true); finishUp(0); }}>Ano, smazat</button><button className="btn alt" onClick={() => { ear.current?.cancel(); answerDelete(false); finishUp(0); }}>Ne</button></div>}
+    {!adds.length && !deleting && phase === 'wait' && <form onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { const v = edit; setEdit(''); take(v); } }}><input className="in" value={edit} onChange={(e) => setEdit(e.target.value)} placeholder="Nebo to napište a dejte Enter" aria-label="Napsat úkol nebo příkaz" /></form>}
+  </>;
+  void s; return quick ? <main className="sheet voice">{body}</main> : <div className="veil mid"><section className="sheet voice" role="dialog" aria-modal="true" aria-label="Diktování">{body}</section></div>;
+}
+
+export function Brief({ close, read }: { close: () => void; read?: boolean }) {
+  useStore(); const b = briefing(), [on, setOn] = useState(false), today = iso(new Date());
+  const say1 = async () => { if (on) { hush(); return setOn(false); } setOn(true); await speak(briefing().spoken); setOn(false); };
+  useEffect(() => { if (read) say1(); return hush; }, []);
+  const Part = ({ n, list, cls = '' }: { n: string; list: Task[]; cls?: string }) => list.length ? <section className="card" style={{ background: cls === 'td' ? 'var(--td)' : undefined }}><h2 className={`h3 ${cls === 'red' ? 'red' : ''}`} style={{ fontSize: 15 }}>{n}</h2>{list.map((t) => <div className="row sp" key={t.id} style={{ padding: '5px 0', fontSize: 17 }}><b style={{ fontWeight: 600 }}>{t.title}</b><span style={{ flex: 'none' }}>{cls === 'red' ? whenLabel(t, today) : t.due_time ? time(t.due_time) : 'kdykoli'}</span></div>)}</section> : null;
+  return <Sheet title={new Date().getHours() < 10 ? 'Dobré ráno' : 'Co mám dnes'} close={close}><p style={{ fontSize: 20, lineHeight: '28px', fontWeight: 600 }}>{b.head}</p><Part n="Nejdřív" list={b.first} cls="td" /><Part n="Potom" list={b.rest} /><Part n="Po termínu" list={b.late} cls="red" /><button className="btn" onClick={say1}><Icon n="sound" />{on ? 'Zastavit čtení' : 'Přečíst nahlas'}</button><p className="mut small">Kdykoli se můžete zeptat hlasem: „Co mám dnes?“</p></Sheet>;
+}
+
+export function Evening({ close, read }: { close: () => void; read?: boolean }) {
+  useStore(); const [kept, setKept] = useState<string[]>([]), [voice, setVoice] = useState(false), [heard, setHeard] = useState(''), [hint, setHint] = useState(''), [level, setLevel] = useState(0), [txt, setTxt] = useState('');
+  const run = useRef(false), ear = useRef<Ear | null>(null), keptRef = useRef(kept); keptRef.current = kept;
+  const todo = () => unfinished().filter((t) => !keptRef.current.includes(t.id)), list = todo(), t = list[0], today = iso(new Date());
+  const keep = (id: string) => { keptRef.current = [...keptRef.current, id]; setKept(keptRef.current); };
+  const tomorrow = (ts: Task[]) => change(ts.map((x) => ({ ...x, due_date: addDays(today, 1) })), ts.length === 1 ? `Zítra: ${ts[0].title}` : `Na zítra přesunuto ${tasksWord(ts.length)}`);
+  async function answer(said: string, given?: Action[] | null): Promise<boolean> {
+    const cur = todo()[0]; if (!cur || !said) return false; setHeard(said); setHint('');
+    if (currentNote()?.ask) { answerDelete(/^\s*(ano|jo|jasně|smaž|potvrzuj)/i.test(said)); return true; }
+    if (/^(všechno|vše|všechny).*zítr/i.test(said)) { tomorrow(todo()); return true; }
+    const all = sorted([cur, ...numbered().filter((x) => x.id !== cur.id)]), acts = await understand(said, { current: all.indexOf(cur) + 1 }, all, given), r = perform(acts, { list: all, keep });
+    if (r.kind === 'undo' || r.kind === 'no') { undo(); return true; } if (r.kind === 'ask') { setHint(r.text); if (run.current) await speak(r.text); return false; } if (r.kind === 'yes') { perform([{ type: 'done', task: all.indexOf(cur) + 1 }], { list: all }); return true; }
+    if (r.kind === 'message') { setHint(r.text); return false; } return true;
+  }
+  async function talk() {
+    if (run.current) { run.current = false; ear.current?.cancel(); hush(); return setVoice(false); }
+    run.current = true; setVoice(true); let miss = 0;
+    while (run.current) {
+      const cur = todo()[0]; if (!cur) { await speak('Hotovo, dnešek máte uklizený.'); break; }
+      if (!miss) await speak(`Úkol ${cur.title} ještě není hotový. Co s ním?`); if (!run.current) break;
+      const e = listen({ text: setHeard, level: setLevel }); ear.current = e; const h = await e.result; setLevel(0); if (!run.current) break;
+      let said = h.text, acts: Action[] | null | undefined; if (h.audio) { const all = sorted([cur, ...numbered().filter((x) => x.id !== cur.id)]), r = await ask({ audio: h.audio, mime: h.mime, context: context({ current: all.indexOf(cur) + 1 }, all) }); said = r?.text ?? ''; acts = r?.actions; if (r?.error) setHint(r.error); }
+      if (await answer(said, acts)) miss = 0; else if (++miss > 2) { setHint('Neslyším vás, můžete odpovědět tlačítky.'); break; }
+    }
+    run.current = false; setVoice(false);
+  }
+  useEffect(() => { say(''); if (read) talk(); return () => { run.current = false; ear.current?.cancel(); hush(); }; }, []);
+  return <Sheet title="Večerní úklid" close={close}>{t ? <>
+    <p className="mut" style={{ fontSize: 17 }}>{list.length === 1 ? 'Zbývá poslední úkol. Co s ním?' : `Zbývá ${tasksWord(list.length)}. Co s tímhle?`}</p>
+    <section className="card" style={{ background: 'var(--td)', padding: 20 }}><h2 className="h2">{t.title}</h2><p>{groupName(t.group_id)}, {whenLabel(t, today)}, priorita {PRIO[t.priority].toLowerCase()}</p></section>
+    <div className="two"><button className="btn" onClick={() => perform([{ type: 'done', task: 1 }], { list: [t] })}>Je hotový</button><button className="btn" onClick={() => tomorrow([t])}>Na zítra</button><button className="btn alt" onClick={() => change([{ ...t, due_date: null, due_time: null, calendar: false, repeat: null }], `Bez termínu: ${t.title}`)}>Bez termínu</button><button className="btn alt" onClick={() => keep(t.id)}>Nechat být</button></div>
+    <div className="two"><button className="btn out" onClick={talk}><Icon n="mic" s={20} />{voice ? 'Zastavit' : 'Hlasem'}</button><button className="btn out" onClick={() => tomorrow(list)}>Vše na zítra</button></div>
+    {voice && <div className="hear"><p className="h3">{heard ? `„${heard}“` : 'Poslouchám'}</p><Wave level={level} /></div>}{hint && <p className="h3" role="status">{hint}</p>}
+    {!voice && <form onSubmit={(e) => { e.preventDefault(); const v = txt; setTxt(''); answer(v); }}><input className="in" value={txt} onChange={(e) => setTxt(e.target.value)} aria-label="Odpověď" placeholder="Nebo napište, třeba „na pátek“" /></form>}
+    <p className="mut small">Odpovídat můžete: „hotovo“, „zítra“, „na pátek“, „nech to být“ nebo „všechno na zítra“.</p></> : <p style={{ fontSize: 22, lineHeight: '30px', fontWeight: 600 }}>Hotovo, dnešek máte uklizený.</p>}</Sheet>;
+}
+export { Seg, dateLabel, get };

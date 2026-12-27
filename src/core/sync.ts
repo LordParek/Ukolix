@@ -1,0 +1,100 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { CLOUD, SUPABASE_KEY, SUPABASE_URL } from '../config';
+import { get, groupsOf, numbered, open, set, whenChanged } from './store';
+import { iso, SHORT, weekday } from './dates';
+import type { Action, Group, Member, Task } from './types';
+
+export const db: SupabaseClient | null = CLOUD ? createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } }) : null;
+let busy: Promise<void> | null = null, again = false, timer: ReturnType<typeof setTimeout> | undefined;
+export const syncSoon = (ms = 400) => { clearTimeout(timer); timer = setTimeout(sync, ms); };
+
+export function sync(): Promise<void> {
+  if (!db || !get().user) return Promise.resolve();
+  if (busy) { again = true; return busy; }
+  busy = run().catch((e) => { console.warn('sync', e); set({ online: false }, false); }).finally(() => { busy = null; if (again) { again = false; syncSoon(); } });
+  return busy;
+}
+const fail = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
+async function run() {
+  const uid = get().user!.id, dirty = get().dirty, sent: Record<string, string> = {};
+  const groups = Object.keys(dirty).filter((k) => dirty[k] === 'group').map((k) => get().groups[k]).filter(Boolean);
+  const tasks = Object.keys(dirty).filter((k) => dirty[k] === 'task').map((k) => get().tasks[k]).filter(Boolean);
+  const push = async (table: string, rows: { id: string; updated_at: string }[]) => {
+    for (let i = 0; i < rows.length; i += 100) {
+      const part = rows.slice(i, i + 100), { error } = await db!.from(table).upsert(part);
+      if (!error) { part.forEach((r) => { sent[r.id] = r.updated_at; }); continue; }
+      if (/fetch|network|timeout/i.test(error.message)) throw new Error(error.message);
+      // Jeden odmítnutý řádek (třeba úkol ze skupiny, kde už nejste) nesmí zastavit ostatní.
+      for (const r of part) { const one = await db!.from(table).upsert(r); if (one.error && /fetch|network|timeout/i.test(one.error.message)) throw new Error(one.error.message); if (one.error) console.warn('odmítnuto', table, r.id, one.error.message); sent[r.id] = r.updated_at; }
+    }
+  };
+  // Smazané skupiny až po úkolech, aby se z nich úkoly stihly přesunout.
+  await push('groups', groups.filter((g) => !g.deleted)); await push('tasks', tasks); await push('groups', groups.filter((g) => g.deleted));
+  if (dirty.settings) { const s = get().settings; fail((await db!.from('user_settings').upsert({ id: uid, data: s, updated_at: s.updated_at })).error); sent.settings = s.updated_at; }
+
+  const year = new Date(Date.now() - 365 * 864e5).toISOString();
+  const all: Task[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db!.from('tasks').select('*').eq('deleted', false).or(`done_at.is.null,done_at.gt.${year}`).order('id').range(from, from + 999); fail(error);
+    all.push(...(data as Task[])); if (data!.length < 1000) break;
+  }
+  const [g, m, p, s] = await Promise.all([db!.from('groups').select('*').eq('deleted', false), db!.from('group_members').select('*'), db!.from('profiles').select('*'), db!.from('user_settings').select('*').eq('id', uid).maybeSingle()]);
+  [g, m, p, s].forEach((r) => fail(r.error)); if (get().user?.id !== uid) return;
+
+  const now = get(), left = { ...now.dirty };
+  Object.keys(sent).forEach((k) => { const cur = k === 'settings' ? now.settings.updated_at : (now.tasks[k] ?? now.groups[k])?.updated_at; if (cur === sent[k]) delete left[k]; });
+  const merge = <T extends { id: string; updated_at: string }>(rows: T[], mine: Record<string, T>, kind: string) => {
+    const out: Record<string, T> = {}; rows.forEach((r) => { out[r.id] = r; });
+    Object.keys(left).forEach((k) => { if (left[k] === kind && mine[k]) out[k] = mine[k]; }); return out; };
+  const tidy = all.map((t) => ({ ...t, created_at: new Date(t.created_at).toISOString(), updated_at: new Date(t.updated_at).toISOString() }));
+  const remote = s.data?.data;
+  set({ tasks: merge(tidy, now.tasks, 'task'), groups: merge(g.data as Group[], now.groups, 'group'), members: [...(m.data as Member[]), ...now.members.filter((x) => left[x.group_id])], names: Object.fromEntries((p.data ?? []).map((x) => [x.id, x.name])),
+    settings: remote && !left.settings && remote.updated_at >= now.settings.updated_at ? { ...now.settings, ...remote } : now.settings, dirty: left, online: true, error: '' });
+  if (Object.keys(left).length) again = true;
+}
+
+let live: ReturnType<SupabaseClient['channel']> | null = null;
+function listen(on: boolean) {
+  if (live) { db!.removeChannel(live); live = null; }
+  if (!on) return;
+  live = db!.channel('zmeny'); (['tasks', 'groups', 'group_members'] as const).forEach((table) => live!.on('postgres_changes', { event: '*', schema: 'public', table }, () => syncSoon(250)));
+  live.subscribe();
+}
+export async function start() {
+  if (!db) { open({ id: 'mistni', email: '' }); return; }
+  whenChanged(() => syncSoon());
+  const use = (u: { id: string; email?: string } | null | undefined) => {
+    if (u?.id === get().user?.id && get().ready) return;
+    open(u ? { id: u.id, email: u.email ?? '' } : null); listen(!!u); if (u) syncSoon(0);
+  };
+  const { data } = await db.auth.getSession(); use(data.session?.user);
+  db.auth.onAuthStateChange((_e, session) => setTimeout(() => use(session?.user), 0));
+  setInterval(() => { if (document.visibilityState === 'visible' || window.ukolix) sync(); }, 60_000);
+  addEventListener('online', () => sync()); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+}
+export async function signIn(email: string, password: string, name: string | null): Promise<string> {
+  const said = (m: string) => /invalid login/i.test(m) ? 'E-mail nebo heslo nesedí.' : /already registered/i.test(m) ? 'Tenhle e-mail už účet má. Přihlaste se.' : /at least|weak/i.test(m) ? 'Heslo musí mít aspoň 8 znaků.' : /signups? not allowed|disabled/i.test(m) ? 'Zakládání nových účtů je vypnuté.' : /fetch|network/i.test(m) ? 'Nejde se připojit k internetu.' : m;
+  if (name === null) { const { error } = await db!.auth.signInWithPassword({ email, password }); return error ? said(error.message) : ''; }
+  const { data, error } = await db!.auth.signUp({ email, password }); if (error) return said(error.message);
+  if (!data.session) return 'Účet je založený, ale čeká na potvrzení e-mailu. Vypněte v Supabase volbu Confirm email.';
+  await db!.from('profiles').upsert({ id: data.user!.id, name: name.trim() || email.split('@')[0] }); return '';
+}
+export async function signOut() { await sync(); if (Object.keys(get().dirty).length && !confirm('Některé změny se ještě neodeslaly. Opravdu se odhlásit?')) return; await db!.auth.signOut(); }
+export async function invite(group: string): Promise<string> { await sync(); const { data, error } = await db!.rpc('create_invite', { g: group }); if (error) throw new Error(error.message); return data as string; }
+export async function join(code: string): Promise<string> { const { data, error } = await db!.rpc('accept_invite', { c: code }); if (error) throw new Error(error.message); await sync(); return data as string; }
+export async function leave(group: string) { const { error } = await db!.from('group_members').delete().eq('group_id', group).eq('user_id', get().user!.id); if (error) throw new Error(error.message); await sync(); }
+
+export function context(extra: { pending?: Action[]; current?: number } = {}, list = numbered()) {
+  const now = new Date(), today = iso(now), t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  return { dnes: today, den: SHORT[weekday(today)], cas: t, groups: groupsOf().map((g) => g.name), ukoly: list.map((x, i) => ({ task: i + 1, title: x.title, group: x.group_id ? get().groups[x.group_id]?.name : null, date: x.due_date, time: x.due_time })), ...extra };
+}
+/** Umělá inteligence v cloudu. Když není k dispozici, vrátí null a větu rozebere aplikace sama. */
+export async function ask(body: { text?: string; audio?: string; mime?: string; context: unknown }): Promise<{ text: string; actions: Action[] | null; error?: string } | null> {
+  if (!db || !navigator.onLine) return null;
+  try {
+    const stop = new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), body.audio ? 25_000 : 9_000));
+    const { data, error } = await Promise.race([db.functions.invoke('porozumet', { body }), stop]);
+    if (error) { let m = ''; try { m = (await (error as any).context.json()).error; } catch { /* nic */ } return body.audio ? { text: '', actions: null, error: m || 'Přepis řeči teď nefunguje.' } : null; }
+    return data;
+  } catch { return body.audio ? { text: '', actions: null, error: 'Přepis řeči neodpovídá. Zkuste to znovu, nebo úkol napište.' } : null; }
+}
