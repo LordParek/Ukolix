@@ -1,4 +1,4 @@
-// Proklikání aplikace v prohlížeči: node tests/ui.mjs (po npm run build)
+// Proklikání aplikace v prohlížeči: node tests/ui.mjs (po VITE_LOCAL=1 npm run build)
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http'; import { readFileSync, existsSync, mkdirSync } from 'node:fs'; import { extname } from 'node:path';
 const { chromium } = createRequire(import.meta.url)('playwright');

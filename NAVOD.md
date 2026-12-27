@@ -6,7 +6,7 @@ Dělá se to jednou. Všechny tři služby jsou v základu zdarma.
 1. Na supabase.com založte účet a nový projekt, oblast Frankfurt. Heslo k databázi si uložte.
 2. **SQL Editor**: vložte celý soubor `supabase/schema.sql` a dejte Run.
 3. **Authentication > Sign In / Providers > Email**: vypněte *Confirm email*.
-4. **Project Settings > API**: zkopírujte adresu projektu (URL) a veřejný klíč (anon nebo publishable). Klíč *service_role* nikomu nedávejte.
+4. **Project Settings > API**: zkopírujte adresu projektu (URL) a veřejný klíč (anon nebo publishable). Patří do `src/config.ts`. Klíč *service_role* nikomu nedávejte. Kontrola: `node overit.mjs`.
 
 ## 2. Groq (rozumí češtině)
 1. Na console.groq.com založte účet a vytvořte API klíč.
@@ -18,7 +18,6 @@ Bez Groqu aplikace funguje taky, jen rozumí jednodušším větám a na počít
 ## 3. GitHub (vyrobí instalace)
 1. Založte repozitář `ukolix` a nahrajte do něj tento projekt.
 2. **Settings > Secrets and variables > Actions**
-   - Variables: `SUPABASE_URL`, `SUPABASE_KEY`
    - Secrets: `ANDROID_KEYSTORE`, `ANDROID_PASSWORD` (ze souboru s klíčem)
 3. Po každé změně se samo sestaví nové vydání. Najdete ho v **Releases**: `Ukolix-Windows.exe` a `Ukolix-Android.apk`.
 
