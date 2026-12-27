@@ -1,0 +1,16 @@
+// Porovná modely na nahrávkách z datasetu FLEURS (čeština).
+import sherpa from 'sherpa-onnx-node'; import { readFileSync } from 'node:fs'; import os from 'node:os';
+const wav = (f) => { const b = readFileSync(f); let o = 12, fmt; for (;;) { const id = b.toString('latin1', o, o + 4), n = b.readUInt32LE(o + 4); if (id === 'fmt ') fmt = { t: b.readUInt16LE(o + 8), r: b.readUInt32LE(o + 12), bits: b.readUInt16LE(o + 22) }; if (id === 'data') { const s = b.subarray(o + 8, o + 8 + n), w = fmt.bits / 8, a = new Float32Array(s.length / w); for (let i = 0; i < a.length; i++) a[i] = fmt.t === 3 ? s.readFloatLE(i * 4) : s.readInt16LE(i * 2) / 32768; if (fmt.r !== 16000) throw Error('rate ' + fmt.r); return a; } o += 8 + n + (n & 1); } };
+const n = (s) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
+const dist = (a, b) => { let p = b.map((_, i) => i + 1); p.unshift(0); a.forEach((x, i) => { const c = [i + 1]; b.forEach((y, j) => c.push(Math.min(c[j] + 1, p[j + 1] + 1, p[j] + (x !== y)))); p = c; }); return p.at(-1); };
+const rows = readFileSync('fl/test.tsv', 'utf8').trim().split('\n').map((l) => l.split('\t')).slice(0, 200).map((c) => ({ f: 'fl/test/' + c[1], t: c[3] })).map((r) => ({ ...r, a: wav(r.f) })).filter((r) => r.a.length < 16000 * 9).slice(0, 14);
+console.log('CPU', os.cpus().length, os.cpus()[0].model, 'nahrávek', rows.length);
+const all = readFileSync('fl/test.tsv', 'utf8').trim().split('\n').map((l) => l.split('\t')).map((c) => ({ f: 'fl/test/' + c[1], t: c[3] })).filter((c,i)=>i%5===0).slice(0, 100).map((r) => ({ ...r, a: wav(r.f) }));
+const D = 'model/';
+const make = (x = {}) => new sherpa.OfflineRecognizer({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: { transducer: { encoder: D + 'encoder.int8.onnx', decoder: D + 'decoder.int8.onnx', joiner: D + 'joiner.int8.onnx' }, tokens: D + 'tokens.txt', numThreads: 4, provider: 'cpu', modelType: 'nemo_transducer', debug: 0 }, ...x });
+const pad = (a, b, c) => { const o = new Float32Array(a.length + (b + c) * 16000); o.set(a, b * 16000); return o; };
+const loud = (a) => { let m = 0; for (const v of a) m = Math.max(m, Math.abs(v)); return m ? a.map((v) => v * 0.9 / m) : a; };
+const run = (name, rec, f) => { let e = 0, w = 0, ms = 0, k = 0; for (const r of all) { const t = Date.now(), st = rec.createStream(); st.acceptWaveform({ samples: f(r.a), sampleRate: 16000 }); rec.decode(st); const o = rec.getResult(st).text; ms += Date.now() - t; const a = n(r.t), b = n(o); const d = dist(a, b); e += d; w += a.length; if (d > a.length * 0.4) k++; } console.log(`VYSLEDEK ${name}: ${(100 * e / w).toFixed(1)} % chyb, ${k} vet uplne spatne, ${(ms / all.length / 1000).toFixed(2)} s`); };
+const g = make(); run('zaklad', g, (a) => a); run('ticho okolo', g, (a) => pad(a, 0.5, 0.5)); run('hlasitost', g, loud); run('oboje', g, (a) => pad(loud(a), 0.5, 0.5));
+const tiny = (a) => a.map((v) => v * 0.05); run('tichy mikrofon', g, tiny); run('tichy + hlasitost', g, (a) => pad(loud(tiny(a)), 0.5, 0.5));
+try { const b = make({ decodingMethod: 'modified_beam_search', maxActivePaths: 6 }); run('beam', b, (a) => pad(loud(a), 0.5, 0.5)); } catch (x) { console.log('VYSLEDEK beam nejde', String(x)); }

@@ -1,0 +1,13 @@
+name: Měření řeči
+on: { push: { branches: [mereni2] } }
+permissions: { contents: read }
+jobs:
+  mereni:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: mkdir -p /tmp/m && cp mereni/rec.mjs /tmp/m && cd /tmp/m && npm init -y >/dev/null && npm i sherpa-onnx-node && mkdir fl && cd fl && curl -sSfL -o test.tsv https://huggingface.co/datasets/google/fleurs/resolve/main/data/cs_cz/test.tsv && curl -sSfL https://huggingface.co/datasets/google/fleurs/resolve/main/data/cs_cz/audio/test.tar.gz | tar xz && ls | head && cd .. && mkdir model && for f in encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx tokens.txt; do curl -sSfL -o model/$f https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main/$f; done && ls -l model && sha256sum model/* && node rec.mjs && du -sh node_modules node_modules/onnxruntime-node/bin/* node_modules/@huggingface/transformers/.cache/* 2>/dev/null
