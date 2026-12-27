@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { CLOUD, SUPABASE_KEY, SUPABASE_URL } from '../config';
-import { get, groupsOf, numbered, open, set, whenChanged } from './store';
-import { iso, SHORT, weekday } from './dates';
+import { addGroup, commitAdds, get, groupsOf, numbered, open, say, set, whenChanged } from './store';
+import { addDays, iso, SHORT, weekday } from './dates';
 import type { Action, Group, Member, Task } from './types';
 
 export const db: SupabaseClient | null = CLOUD ? createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } }) : null;
@@ -61,7 +61,7 @@ function listen(on: boolean) {
   live.subscribe();
 }
 export async function start() {
-  if (!db) { open({ id: 'mistni', email: '' }); return; }
+  if (!db) { open({ id: 'mistni', email: '' }); if (import.meta.env.VITE_DEMO) sample(); return; }
   whenChanged(() => syncSoon());
   const use = (u: { id: string; email?: string } | null | undefined) => {
     if (u?.id === get().user?.id && get().ready) return;
@@ -97,4 +97,11 @@ export async function ask(body: { text?: string; audio?: string; mime?: string; 
     if (error) { let m = ''; try { m = (await (error as any).context.json()).error; } catch { /* nic */ } return body.audio ? { text: '', actions: null, error: m || 'Přepis řeči teď nefunguje.' } : null; }
     return data;
   } catch { return body.audio ? { text: '', actions: null, error: 'Přepis řeči neodpovídá. Zkuste to znovu, nebo úkol napište.' } : null; }
+}
+
+function sample() {
+  if (Object.keys(get().tasks).length || groupsOf().length) return; const d = (n: number) => addDays(iso(new Date()), n);
+  ['Práce', 'Domov', 'Pošta'].forEach(addGroup);
+  commitAdds([{ type: 'add', title: 'Zavolat instalatérovi', group: 'Domov', priority: 3, date: d(0), time: '21:30' }, { type: 'add', title: 'Nakoupit na zítra', group: 'Domov', date: d(0), checklist: ['Mléko', 'Chleba'] }, { type: 'add', title: 'Poslat podklady kolegovi', group: 'Práce', date: d(1), time: '10:00' }, { type: 'add', title: 'Připravit prezentaci', group: 'Práce', priority: 3, date: d(4), time: '09:00' }, { type: 'add', title: 'Zabalit balík k odeslání', group: 'Pošta', priority: 3, date: d(-1) }, { type: 'add', title: 'Vynést koš', group: 'Domov', date: d(2), time: '19:00', repeat: 'weekly' }]);
+  say('Tohle jsou ukázkové úkoly, můžete je smazat.');
 }

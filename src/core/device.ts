@@ -39,7 +39,7 @@ function microphone(on: { level(n: number): void }): Ear {
   const stop = () => { if (rec?.state === 'recording') rec.stop(); else if (!rec) { quit = true; done({ text: '' }); } };
   (async () => {
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
-    catch { done({ text: '', error: 'Nemám přístup k mikrofonu. Povolte ho v nastavení.' }); return; }
+    catch { done({ text: '', error: import.meta.env.VITE_DEMO ? 'Zkušební verze mikrofon nemá. Větu napište, jako byste ji řekl.' : 'Nemám přístup k mikrofonu. Povolte ho v nastavení.' }); return; }
     if (quit) { stream.getTracks().forEach((t) => t.stop()); return; }
     const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported(m)) ?? '', parts: Blob[] = [];
     rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32000 });
