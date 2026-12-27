@@ -13,7 +13,7 @@ Dělá se to jednou. Všechny tři služby jsou v základu zdarma.
 2. V Supabase otevřete **Edge Functions**, založte funkci `porozumet`, vložte do ní `supabase/functions/porozumet/index.ts` a nasaďte. V nastavení funkce vypněte *Verify JWT*, přihlášení si funkce ověřuje sama.
 3. V Supabase v **Edge Functions > Secrets** přidejte `GROQ_API_KEY` s tím klíčem.
 
-Bez Groqu aplikace funguje taky, jen rozumí jednodušším větám a na počítači nejde diktovat.
+Groq není nutný. Bez něj se na počítači řeč přepisuje přímo v něm (čeština se jednou stáhne, asi 670 MB) a na Androidu ji přepisuje telefon. Aplikace pak jen rozumí jednodušším větám. Diktování ve webové verzi (iPhone) Groq potřebuje.
 
 ## 3. GitHub (vyrobí instalace)
 1. Založte repozitář `ukolix` a nahrajte do něj tento projekt.

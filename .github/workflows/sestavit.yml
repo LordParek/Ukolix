@@ -1,6 +1,6 @@
 name: Sestavit Úkolix
 on:
-  push: { branches: [main, diktovani-pc] }
+  push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: write, pages: write, id-token: write }
 concurrency: { group: sestaveni, cancel-in-progress: true }
@@ -73,16 +73,17 @@ jobs:
         with: { name: android, path: Ukolix-Android.apk, if-no-files-found: error }
   vydat:
     needs: [windows, android]
-    if: github.ref == 'refs/heads/main' && needs.android.outputs.podepsano == '1'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
         with: { merge-multiple: true }
-      - run: >-
-          gh release create "v1.0.${{ github.run_number }}" Ukolix-Windows.exe Ukolix-Android.apk
-          --repo "$GITHUB_REPOSITORY" --title "Úkolix 1.0.${{ github.run_number }}"
-          --notes "Do počítače Ukolix-Windows.exe, do telefonu Ukolix-Android.apk." --latest
-        env: { GH_TOKEN: "${{ github.token }}" }
+      # Android se vydává jen podepsaný, jinak by nešel později aktualizovat.
+      - run: |
+          files=(Ukolix-Windows.exe); note="Do počítače Ukolix-Windows.exe."
+          if [ "$PODEPSANO" = 1 ]; then files+=(Ukolix-Android.apk); note="$note Do telefonu Ukolix-Android.apk."; fi
+          gh release create "v1.0.${{ github.run_number }}" "${files[@]}" --repo "$GITHUB_REPOSITORY" --title "Úkolix 1.0.${{ github.run_number }}" --notes "$note" --latest
+        env: { GH_TOKEN: "${{ github.token }}", PODEPSANO: "${{ needs.android.outputs.podepsano }}" }
   web:
     needs: testy
     if: vars.WEB == '1' && github.ref == 'refs/heads/main'
