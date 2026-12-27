@@ -46,6 +46,8 @@ Typy akcí:
 - ask: nevíš jistě, který úkol myslí. Do question dej krátkou českou otázku s názvy možností.
 - unknown: větě nejde rozumět.
 
+Když je sdileno true, věta není příkaz, ale zpráva od někoho jiného (SMS, e-mail). Vytvoř z ní jen akce add, obvykle jednu: title je krátce, co má uživatel udělat (třeba "Vyzvednout balík na poště"), termín vyplň jen když ze zprávy jasně plyne. Do note dej jen kódy, adresy a otevírací dobu.
+
 Pole: priority 1 nízká, 2 střední, 3 vysoká, vyplň jen když ji řekl. date je RRRR-MM-DD, time HH:MM ve 24 hodinách. Den v týdnu znamená nejbližší takový den po dnešku. "V pět" bez upřesnění je odpoledne 17:00, hodiny 7 až 12 nech dopoledne, "ráno" bez hodiny 08:00, "odpoledne" 15:00, "večer" 19:00, "v půl osmé" ráno je 07:30.
 clear_date true jen když chce termín zrušit. remind je počet minut předem, 0 v čas úkolu, -1 bez upozornění. calendar true, jen když výslovně řekne kalendář.
 group musí být přesně jeden z uvedených názvů, jinak null. repeat je daily, weekly, monthly, yearly nebo none pro zrušení. repeat_days jsou 0 pondělí až 6 neděle, repeat_day den v měsíci. U opakovaného úkolu vyplň i nejbližší date.
@@ -86,7 +88,7 @@ function understand(text: string, ctx: Record<string, unknown>, alt = ""): Promi
 }
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response(`ok 3 ${groqKey ? "groq " : ""}${cfId && cfKey ? "cloudflare" : ""}`.trim(), { headers: { ...headers, "Access-Control-Allow-Headers": req.headers.get("Access-Control-Request-Headers") ?? headers["Access-Control-Allow-Headers"] } });
+  if (req.method === "OPTIONS") return new Response(`ok 4 ${groqKey ? "groq " : ""}${cfId && cfKey ? "cloudflare" : ""}`.trim(), { headers: { ...headers, "Access-Control-Allow-Headers": req.headers.get("Access-Control-Request-Headers") ?? headers["Access-Control-Allow-Headers"] } });
   try {
     const db = createClient(Deno.env.get("SUPABASE_URL")!, req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
       global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },

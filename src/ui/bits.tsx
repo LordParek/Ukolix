@@ -1,3 +1,4 @@
+import { installUpdate, useUpdate } from '../core/update';
 import { useRef, useState, type ReactNode } from 'react';
 import { bucket, dateLabel, iso, addDays, whenLabel } from '../core/dates';
 import { answerDelete, change, groupName, say, toggle, undo, useNote } from '../core/store';
@@ -31,6 +32,11 @@ export const NoteCard = ({ t, go }: { t: Task; go: Go }) => <div className={`not
   <button className="open" onClick={() => go('ukol/' + t.id)}><span className="t">{t.title}</span><span className={`m ${bucket(t, new Date()) === 'late' ? 'red' : ''}`}>{whenLabel(t, iso(new Date()))}</span></button>
   <div className="row sp"><span className={`pr p${t.priority}`} style={{ padding: 0 }}>{PRIO[t.priority]}</span><Tick t={t} /></div></div>;
 
+/** Pruh s novou verzí. Ukáže se, až je co instalovat. */
+export function UpdateBar() {
+  const u = useUpdate(); if (u.state !== 'ready' && u.state !== 'installing') return null;
+  return <div className="toast upd" role="region" aria-label="Aktualizace"><span>{u.state === 'installing' ? `Aktualizuji${u.percent ? ` ${u.percent} %` : ''}. Chvilku strpení.` : u.error || `Je tu nová verze ${u.version}.`}</span>{u.state === 'ready' && <button onClick={installUpdate}>Aktualizovat</button>}</div>;
+}
 export function Toast() {
   const n = useNote(); if (!n) return null;
   return <div className="toast" role="status"><span>{n.text}</span><span className="row" style={{ gap: 0, flex: 'none' }}>

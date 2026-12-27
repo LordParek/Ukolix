@@ -36,8 +36,22 @@ jobs:
           curl -sSfL https://huggingface.co/datasets/google/fleurs/resolve/main/data/cs_cz/test.tsv -o fl.tsv
           mkdir fl && curl -sSfL https://huggingface.co/datasets/google/fleurs/resolve/main/data/cs_cz/audio/test.tar.gz | tar xz -C fl
           node overit-rec.mjs
+      - name: Nainstalovat tuto verzi a nechat ji aktualizovat na novější
+        shell: pwsh
+        run: |
+          npm version 1.1.0 --no-git-tag-version
+          npx electron-builder --win --publish never -c.directories.output=novejsi
+          Start-Process release/Ukolix-Windows.exe -ArgumentList '/S' -Wait
+          node overit-aktualizace.mjs
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: false }
       - uses: actions/upload-artifact@v7
-        with: { name: windows, path: release/Ukolix-Windows.exe, if-no-files-found: error }
+        with:
+          name: windows
+          path: |
+            release/Ukolix-Windows.exe
+            release/Ukolix-Windows.exe.blockmap
+            release/latest.yml
+          if-no-files-found: error
   android:
     needs: testy
     runs-on: ubuntu-latest
@@ -80,7 +94,7 @@ jobs:
         with: { merge-multiple: true }
       # Android se vydává jen podepsaný, jinak by nešel později aktualizovat.
       - run: |
-          files=(Ukolix-Windows.exe); note="Do počítače Ukolix-Windows.exe."
+          files=(Ukolix-Windows.exe Ukolix-Windows.exe.blockmap latest.yml); note="Do počítače Ukolix-Windows.exe."
           if [ "$PODEPSANO" = 1 ]; then files+=(Ukolix-Android.apk); note="$note Do telefonu Ukolix-Android.apk."; fi
           gh release create "v1.0.${{ github.run_number }}" "${files[@]}" --repo "$GITHUB_REPOSITORY" --title "Úkolix 1.0.${{ github.run_number }}" --notes "$note" --latest
         env: { GH_TOKEN: "${{ github.token }}", PODEPSANO: "${{ needs.android.outputs.podepsano }}" }

@@ -13,6 +13,13 @@ export async function understand(text: string, extra: { pending?: Action[]; curr
   const smart = given ?? (await ask({ text, context: context(extra, list) }))?.actions;
   return smart?.length ? smart : own;
 }
+/** Text sdílený z jiné aplikace (SMS, e-mail). Smí z něj vzniknout jen nový úkol, nikdy změna nebo smazání. */
+export async function fromShared(text: string): Promise<Action[]> {
+  const full = text.trim().slice(0, 1900), smart = (await ask({ text: full, context: { ...context({}, []), sdileno: true } }))?.actions?.filter((a) => a.type === 'add' && a.title).slice(0, 3);
+  if (smart?.length) return smart.map((a) => ({ ...a, note: a.note && !full.includes(a.note) ? `${a.note}\n\n${full}` : full }));
+  const line = full.split('\n').map((l) => l.trim()).find((l) => l && !/^https?:/.test(l)) ?? full, title = line.length > 80 ? line.slice(0, 80).replace(/\s+\S*$/, '') + '…' : line;
+  return [{ type: 'add', title, note: full === title ? undefined : full }];
+}
 /** Věta napsaná do políčka: nové úkoly se uloží rovnou. */
 export async function typed(text: string, group: string | null, go: Go) {
   const list = numbered(); let acts = parse(text, { now: new Date(), groups: groupsOf().map((g) => g.name), tasks: list.map((t, i) => ({ n: i + 1, title: t.title, group: groupName(t.group_id) })) });
@@ -27,7 +34,7 @@ const short = (text: string, extra: { pending?: Action[]; current?: number } = {
 const Wave = ({ level }: { level: number }) => <div className="wave" aria-hidden>{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ height: 6 + Math.max(0, level * 42 * (0.35 + 0.65 * Math.abs(Math.sin(i * 1.7 + level * 9)))) }} />)}</div>;
 
 type Phase = 'listen' | 'think' | 'wait' | 'end';
-export function Dictate({ close, go, group = null, quick }: { close: () => void; go: Go; group?: string | null; quick?: boolean }) {
+export function Dictate({ close, go, group = null, quick, shared }: { shared?: string; close: () => void; go: Go; group?: string | null; quick?: boolean }) {
   const [phase, setPhase] = useState<Phase>('listen'), [text, setText] = useState(''), [level, setLevel] = useState(0), [adds, setAdds] = useState<Action[]>([]), [info, setInfo] = useState(''), [deleting, setDeleting] = useState(false), [edit, setEdit] = useState('');
   const ear = useRef<Ear | null>(null), alive = useRef(true), pend = useRef<Action[]>([]), last = useRef(''), turn = useRef(0), s = useStore();
   const setPending = (a: Action[]) => { pend.current = a; setAdds(a); };
@@ -68,7 +75,7 @@ export function Dictate({ close, go, group = null, quick }: { close: () => void;
   }, [take, finishUp]);
 
   useEffect(() => window.ukolix?.onProgress((n) => setInfo(n < 1 ? `Poprvé stahuji češtinu do počítače: ${Math.round(n * 100)} %. Pak už to půjde hned.` : '')), []);
-  useEffect(() => { alive.current = true; hush(); say(''); warmUp(); wake(); hear(); return () => { alive.current = false; ear.current?.cancel(); hush(); }; }, []);
+  useEffect(() => { alive.current = true; hush(); say(''); if (shared) { setText(shared.length > 160 ? shared.slice(0, 160) + '…' : shared); setPhase('think'); fromShared(shared).then((a) => { if (!alive.current) return; setPending(a); setPhase('wait'); }); } else { warmUp(); wake(); hear(); } return () => { alive.current = false; ear.current?.cancel(); hush(); }; }, []);
   const today = iso(new Date()), rows = adds.map((a) => preview(a, group)), one = rows.length === 1 ? rows[0] : null;
   const L = ({ k, v }: { k: string; v: string }) => <div className="line"><span className="mut">{k}</span><b>{v}</b></div>;
   const body = <>

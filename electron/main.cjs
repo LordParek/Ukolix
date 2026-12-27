@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, nativeImage, protocol, net, session, screen, shell, utilityProcess } = require('electron');
 const path = require('node:path'), { pathToFileURL } = require('node:url');
 const DIST = path.join(__dirname, '..', 'dist'), ICON = path.join(__dirname, 'icon.png'), KEYS = [['Control+Space', 'Ctrl + mezerník'], ['Control+Shift+Space', 'Ctrl + Shift + mezerník'], ['Control+Alt+U', 'Ctrl + Alt + U']];
+const check = process.argv.find((a) => a.startsWith('--overit='));
 let win, quick, tray, quitting = false, shortcut = KEYS[0][1];
 
 // Hlavička User-Agent musí být bez diakritiky, jinak Supabase neuloží přihlášení (invalid byte sequence for UTF8).
@@ -10,7 +11,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 app.setAppUserModelId('cz.ukolix.app');
 app.on('second-instance', () => show());
 
-const options = (extra) => ({ icon: ICON, backgroundColor: '#F3F6F7', autoHideMenuBar: true, show: false, ...extra, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, additionalArguments: ['--zkratka=' + shortcut] } });
+const options = (extra) => ({ icon: ICON, backgroundColor: '#F3F6F7', autoHideMenuBar: true, show: false, ...extra, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, additionalArguments: ['--zkratka=' + shortcut, '--verze=' + app.getVersion()] } });
 function guard(w) { w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; }); w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://ukolix/')) e.preventDefault(); }); }
 function main(hidden) {
   win = new BrowserWindow(options({ width: 1280, height: 860, minWidth: 380, minHeight: 560, title: 'Úkolix' })); guard(win);
@@ -35,6 +36,24 @@ app.whenReady().then(() => {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })); tray.setToolTip('Úkolix'); tray.on('click', () => show());
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Otevřít Úkolix', click: () => show() }, { label: `Diktovat (${shortcut})`, click: dictate }, { label: 'Co mám dnes?', click: () => show('rano-cti') }, { type: 'separator' }, { label: 'Ukončit', click: () => { quitting = true; app.quit(); } }]));
 });
+// ---- aktualizace: stáhne se na pozadí, nainstaluje se tlačítkem nebo při ukončení
+let update = { state: 'none' }, updater, asked = false;
+const tellUpdate = (u) => { update = u; win?.webContents.send('update', u); };
+function startUpdater() {
+  // Zkouška aktualizace při sestavení: jen z tohoto počítače.
+  const feed = process.argv.find((a) => /^--zkouska-aktualizace=http:\/\/127\.0\.0\.1:\d+$/.test(a))?.split('=')[1];
+  if (!app.isPackaged || (check && !feed)) return; updater = require('electron-updater').autoUpdater; updater.logger = null; updater.autoDownload = true; updater.autoInstallOnAppQuit = true;
+  if (feed) updater.setFeedURL({ provider: 'generic', url: feed });
+  updater.on('update-available', (i) => tellUpdate({ state: 'loading', version: i.version, percent: 0 })); updater.on('download-progress', (p) => tellUpdate({ ...update, state: 'loading', percent: Math.round(p.percent) }));
+  updater.on('update-not-available', () => tellUpdate({ state: 'none' })); updater.on('error', (e) => { if (feed) console.error(e); tellUpdate(asked ? { state: 'error', error: 'Nejde zjistit nebo stáhnout novou verzi. Zkontrolujte internet.' } : { state: 'none' }); asked = false; });
+  updater.on('update-downloaded', (i) => { tellUpdate({ state: 'ready', version: i.version }); if (feed) installUpdate(); });
+  const look = () => { if (update.state === 'none' || update.state === 'error') updater.checkForUpdates().catch(() => {}); }; setTimeout(look, feed ? 1000 : 15_000); setInterval(look, 30 * 60_000);
+}
+function installUpdate() { if (!updater || update.state !== 'ready') return; quitting = true; rec?.kill(); setTimeout(() => updater.quitAndInstall(true, true), 500); }
+const ours = (e) => e.senderFrame?.url.startsWith('app://ukolix/');
+ipcMain.handle('update-state', () => update); ipcMain.handle('update-install', (e) => { if (ours(e)) installUpdate(); });
+ipcMain.handle('update-check', async (e) => { if (!ours(e) || !updater || update.state === 'loading' || update.state === 'ready') return; asked = true; await updater.checkForUpdates().catch(() => {}); asked = false; });
+app.whenReady().then(startUpdater);
 // ---- řeč na text
 let rec, recId = 0, recIdle; const recWait = new Map();
 function transcribe(pcm) {
@@ -49,7 +68,7 @@ function transcribe(pcm) {
 ipcMain.handle('rec-ready', () => require('node:fs').existsSync(path.join(app.getPath('userData'), 'cestina', 'encoder.int8.onnx'))); // stahuje se jako poslední
 ipcMain.handle('transcribe', (e, pcm) => (e.senderFrame?.url.startsWith('app://ukolix/') && (pcm === null || (pcm instanceof ArrayBuffer && pcm.byteLength < 16000 * 4 * 60)) ? transcribe(pcm) : { text: '', error: 'Neplatná nahrávka.' }));
 // Kontrola hotového instalátoru na GitHubu: Úkolix.exe --overit=nahravka.pcm
-const check = process.argv.find((a) => a.startsWith('--overit='));
+
 if (check) app.whenReady().then(async () => {
   const fs = require('node:fs'), file = check.slice(9), raw = fs.readFileSync(file), out = {};
   try { await new Promise((r) => (win.webContents.isLoading() ? win.webContents.once('did-finish-load', r) : r())); await new Promise((r) => setTimeout(r, 3000));

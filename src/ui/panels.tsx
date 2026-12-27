@@ -3,6 +3,7 @@ import { ANDROID, DESKTOP, openCalendar } from '../core/device';
 import { norm } from '../core/parse';
 import { addDays, DAYS, iso, remindLabel, repeatLabel, SHORT, tasksWord, weekday, whenLabel } from '../core/dates';
 import { addGroup, active, alive, change, doneThisWeek, editGroup, get, groupName, groupsOf, isShared, learn, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
+import { checkUpdate, installUpdate, useUpdate, version } from '../core/update';
 import { db, invite, join, leave, signOut } from '../core/sync';
 import { PRIO, type Freq, type Task } from '../core/types';
 import { Icon, Seg, Sheet, Switch, Tick, type Go } from './bits';
@@ -73,6 +74,10 @@ function SpeechPack() {
   const [n, setN] = useState<number | null>(null), [msg, setMsg] = useState(''); useEffect(() => window.ukolix!.onProgress((x) => setN(x)), []);
   return <><p className="mut small" style={{ marginTop: 6 }}>Řeč se přepisuje přímo v počítači. Čeština se jednou stáhne, má asi 670 MB. Model NVIDIA Parakeet, licence CC BY 4.0.</p><button className="link" onClick={async () => { setMsg('Připravuji'); const r = await window.ukolix!.transcribe(null); setMsg(r.error ?? 'Čeština je připravená.'); setN(null); }}>{n !== null && n < 1 ? `Stahuji ${Math.round(n * 100)} %` : msg || 'Připravit češtinu'}</button></>;
 }
+function Version() {
+  const u = useUpdate(), [asked, setAsked] = useState(false); if (!ANDROID && !DESKTOP) return null;
+  return <section className="card"><h2 className="h3">Verze {version()}</h2><p className="mut small" style={{ margin: '6px 0' }} role="status">{u.state === 'ready' ? u.error || `Nová verze ${u.version} je připravená.` : u.state === 'loading' ? `Stahuji verzi ${u.version}: ${u.percent ?? 0} %` : u.state === 'installing' ? `Instaluji${u.percent ? ` ${u.percent} %` : ''}.` : u.state === 'error' ? u.error : asked ? 'Máte nejnovější verzi.' : 'Nové verze hlídá aplikace sama.'}</p>{u.state === 'ready' ? <button className="btn" onClick={installUpdate}>Aktualizovat</button> : (u.state === 'none' || u.state === 'error') && <button className="link" onClick={async () => { setAsked(false); await checkUpdate(true); setAsked(true); }}>Zkontrolovat aktualizace</button>}</section>;
+}
 function Words() {
   const s = useStore(), [t, setT] = useState((s.settings.words ?? []).join(', '));
   return <section className="card"><h2 className="h3">Moje slova</h2><p className="mut small" style={{ margin: '6px 0 10px' }}>Jména a výrazy, které diktování plete. Oddělujte je čárkou. Když opravíte název úkolu, nová slova se sem přidají sama.</p><textarea className="in" rows={2} aria-label="Moje slova" placeholder="Třeba Kolaudace, Havlíček" value={t} onChange={(e) => setT(e.target.value)} onBlur={() => saveSettings({ words: [...new Set(t.split(/[,\n]/).map((w) => w.trim().slice(0, 40)).filter(Boolean))].slice(-80) })} /></section>;
@@ -87,6 +92,7 @@ export function Settings({ close, go }: { close: () => void; go: Go }) {
     <Words />
     <section className="card"><h2 className="h3">Kalendář</h2><p className="mut small" style={{ marginTop: 6 }}>Do kalendáře jde jen úkol, u kterého to řeknete nebo zapnete. Kdo ho tam má zapsat?</p><div style={{ marginTop: 10 }}><Seg label="Kdo zapisuje do kalendáře" v={v.calendar ?? (ANDROID ? 'phone' : 'web')} set={(calendar) => saveSettings({ calendar })} opts={[['web', 'Počítač'], ['phone', 'Telefon s Androidem']]} /></div><p className="mut small" style={{ marginTop: 8 }}>{(v.calendar ?? (ANDROID ? 'phone' : 'web')) === 'web' ? 'V počítači se otevře předvyplněný Google kalendář a dáte v něm Uložit. Pozdější změny úkolu se do kalendáře nepřenesou.' : 'Telefon zapíše úkol sám, bez potvrzování, a hlídá i pozdější změny. Musí v něm být Úkolix nainstalovaný.'}</p></section>
     {DESKTOP && <section className="card"><h2 className="h3">Rychlé diktování</h2><p className="mut small" style={{ marginTop: 6 }}>Kdekoli ve Windows zmáčkněte {window.ukolix!.shortcut}.</p><SpeechPack /></section>}
+    <Version />
     <button className="btn alt" onClick={() => go('skupiny')}>Skupiny, pořadí a sdílení</button>
     <section className="card">{db ? <><h2 className="h3">Účet</h2><p className="mut small" style={{ margin: '6px 0' }}>{s.user?.email}. {Object.keys(s.dirty).length ? 'Některé změny čekají na odeslání.' : s.online ? 'Vše je uložené a synchronizované.' : 'Teď bez připojení.'}</p><button className="link" onClick={signOut}>Odhlásit se</button></> : <><h2 className="h3">Zkušební verze</h2><p className="mut small" style={{ marginTop: 6 }}>Úkoly zůstávají jen v tomhle zařízení. Propojení se zapne po založení úložiště.</p></>}</section>
   </Sheet>;

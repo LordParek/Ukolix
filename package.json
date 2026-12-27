@@ -64,9 +64,17 @@
     },
     "asarUnpack": [
       "node_modules/sherpa-onnx-*/**"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "LordParek",
+        "repo": "Ukolix"
+      }
     ]
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "sherpa-onnx-node": "^2.0.4"
   }
 }

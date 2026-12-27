@@ -34,3 +34,4 @@ button,input,textarea,select{font:inherit;color:inherit}button{border:0;backgrou
 @media(prefers-reduced-motion:no-preference){.sheet{animation:up .16s ease-out}@keyframes up{from{opacity:0;transform:translateY(10px)}}}
 .comp{min-width:0}.pc .comp{flex:1 1 220px}.pc .comp .in{width:100%}.btn.out{display:flex;align-items:center;justify-content:center}.veil .h1{overflow-wrap:anywhere}
 .pc>.toast{position:sticky;top:12px;z-index:4}
+.toast.upd{background:var(--btn);color:#fff}

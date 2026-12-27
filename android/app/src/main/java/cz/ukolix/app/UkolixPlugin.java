@@ -335,6 +335,29 @@ public class UkolixPlugin extends Plugin {
         }
     }
 
+    // ---- aktualizace
+    @PluginMethod
+    public void update(PluginCall call) {
+        String tag = call.getString("tag", "");
+        if (tag == null || !tag.matches("v\\d+\\.\\d+\\.\\d+")) {
+            call.reject("Neplatná verze.");
+            return;
+        }
+        if (!getContext().getPackageManager().canRequestPackageInstalls()) {
+            getActivity().startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName())));
+            call.reject("Povolte Úkolixu instalaci aplikací, vraťte se a ťukněte znovu na Aktualizovat.");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                Updater.install(getContext(), tag, (percent) -> notifyListeners("update", new JSObject().put("percent", percent)));
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Aktualizaci se nepodařilo stáhnout. Zkuste to znovu.", e);
+            }
+        }).start();
+    }
+
     @Override
     protected void handleOnDestroy() {
         release();

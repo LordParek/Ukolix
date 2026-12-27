@@ -12,6 +12,7 @@ interface Native {
   speak(o: { text: string }): Promise<void>; hush(): Promise<void>;
   setWidget(o: { json: string }): Promise<void>; takeQueue(): Promise<{ queue: string }>;
   saveEvent(o: { id?: string; title: string; note: string; start: number; end: number; allDay: boolean }): Promise<{ id: string }>; removeEvent(o: { id: string }): Promise<void>;
+  update(o: { tag: string }): Promise<void>; addListener(e: 'update', f: (d: { percent: number }) => void): Promise<PluginListenerHandle>;
   addListener(e: 'speech', f: (d: { text?: string; final?: boolean; error?: string; level?: number }) => void): Promise<PluginListenerHandle>;
 }
 export const native = registerPlugin<Native>('Ukolix');
