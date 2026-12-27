@@ -1,6 +1,6 @@
 name: Sestavit Úkolix
 on:
-  push: { branches: [main] }
+  push: { branches: [main, diktovani-pc] }
   workflow_dispatch:
 permissions: { contents: write, pages: write, id-token: write }
 concurrency: { group: sestaveni, cancel-in-progress: true }
@@ -30,6 +30,12 @@ jobs:
       - run: npm ci
       - run: npm run windows
         env: { CSC_IDENTITY_AUTO_DISCOVERY: false }
+      - name: Spustit hotovou aplikaci a nechat ji přepsat českou nahrávku
+        shell: bash
+        run: |
+          curl -sSfL https://huggingface.co/datasets/google/fleurs/resolve/main/data/cs_cz/test.tsv -o fl.tsv
+          mkdir fl && curl -sSfL https://huggingface.co/datasets/google/fleurs/resolve/main/data/cs_cz/audio/test.tar.gz | tar xz -C fl
+          node overit-rec.mjs
       - uses: actions/upload-artifact@v7
         with: { name: windows, path: release/Ukolix-Windows.exe, if-no-files-found: error }
   android:
@@ -67,7 +73,7 @@ jobs:
         with: { name: android, path: Ukolix-Android.apk, if-no-files-found: error }
   vydat:
     needs: [windows, android]
-    if: needs.android.outputs.podepsano == '1'
+    if: github.ref == 'refs/heads/main' && needs.android.outputs.podepsano == '1'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -79,7 +85,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
   web:
     needs: testy
-    if: vars.WEB == '1'
+    if: vars.WEB == '1' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: { name: github-pages }
     steps:

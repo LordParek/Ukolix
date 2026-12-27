@@ -192,3 +192,10 @@ export function parse(text: string, ctx: Ctx): Action[] {
   const add = parseAdd(text, ctx);
   return add.length ? add : [{ type: 'unknown' }];
 }
+
+/** Model v počítači občas přepíše české slovo slovensky. U slov, na kterých záleží, to vrátíme. */
+const SK: [RegExp, string][] = [[/zajtra/, 'zítra'], [/pozajtra/, 'pozítří'], [/piat(ok|ku)/, 'pátek'], [/štvrt(ok|ku)/, 'čtvrtek'], [/utor(ok|ku)/, 'úterý'], [/pondel(ok|ku)/, 'pondělí'], [/stred(a|u)/, 'střed$1'], [/nedeľ[aeu]/, 'neděli'], [/kúpiť/, 'koupit'], [/zaplatiť/, 'zaplatit'], [/zavolať/, 'zavolat'], [/uložiť/, 'uložit'], [/áno/, 'ano'], [/presuň/, 'přesuň'], [/zmaž/, 'smaž'], [/každú/, 'každou'], [/hodín/, 'hodin'], [/kalendára/, 'kalendáře']];
+export function czech(text: string): string {
+  return text.replace(/[\p{L}]+/gu, (w) => { const l = w.toLowerCase(); for (const [r, to] of SK) { const m = l.match(new RegExp(`^(?:${r.source})$`, 'u')); if (m) { const out = l.replace(new RegExp(`^(?:${r.source})$`, 'u'), to); return w[0] !== l[0] ? out[0].toUpperCase() + out.slice(1) : out; } }
+    return w.replace(/ľ/g, 'l').replace(/ô/g, 'ů').replace(/ť$/, 't'); });
+}

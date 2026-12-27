@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, nativeImage, protocol, net, session, screen, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, nativeImage, protocol, net, session, screen, shell, utilityProcess } = require('electron');
 const path = require('node:path'), { pathToFileURL } = require('node:url');
 const DIST = path.join(__dirname, '..', 'dist'), ICON = path.join(__dirname, 'icon.png'), KEYS = [['Control+Space', 'Ctrl + mezerník'], ['Control+Shift+Space', 'Ctrl + Shift + mezerník'], ['Control+Alt+U', 'Ctrl + Alt + U']];
 let win, quick, tray, quitting = false, shortcut = KEYS[0][1];
@@ -32,6 +32,27 @@ app.whenReady().then(() => {
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, args: ['--u-hodin'] });
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })); tray.setToolTip('Úkolix'); tray.on('click', () => show());
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Otevřít Úkolix', click: () => show() }, { label: `Diktovat (${shortcut})`, click: dictate }, { label: 'Co mám dnes?', click: () => show('rano-cti') }, { type: 'separator' }, { label: 'Ukončit', click: () => { quitting = true; app.quit(); } }]));
+});
+// ---- řeč na text
+let rec, recId = 0, recIdle; const recWait = new Map();
+function transcribe(pcm) {
+  if (!rec) {
+    rec = utilityProcess.fork(path.join(__dirname, 'rec.cjs'), [path.join(app.getPath('userData'), 'cestina')], { serviceName: 'Úkolix, řeč' }); const mine = rec;
+    rec.on('message', (m) => { if (m.progress !== undefined) { for (const w of [win, quick]) w?.webContents.send('rec-progress', m.progress); return; } recWait.get(m.id)?.(m); recWait.delete(m.id); });
+    rec.on('exit', () => { if (rec === mine) rec = undefined; for (const f of recWait.values()) f({ error: 'Přepis řeči se zastavil. Zkuste to znovu.' }); recWait.clear(); });
+  }
+  clearTimeout(recIdle); const id = ++recId;
+  return new Promise((ok) => { recWait.set(id, (m) => { clearTimeout(recIdle); recIdle = setTimeout(() => rec?.kill(), 10 * 60_000); ok({ text: m.text ?? '', error: m.error }); }); rec.postMessage({ id, pcm }); }); // po deseti minutách uvolní paměť
+}
+ipcMain.handle('transcribe', (e, pcm) => (e.senderFrame?.url.startsWith('app://ukolix/') && (pcm === null || (pcm instanceof ArrayBuffer && pcm.byteLength < 16000 * 4 * 60)) ? transcribe(pcm) : { text: '', error: 'Neplatná nahrávka.' }));
+// Kontrola hotového instalátoru na GitHubu: Úkolix.exe --overit=nahravka.pcm
+const check = process.argv.find((a) => a.startsWith('--overit='));
+if (check) app.whenReady().then(async () => {
+  const fs = require('node:fs'), file = check.slice(9), raw = fs.readFileSync(file), out = {};
+  try { await new Promise((r) => (win.webContents.isLoading() ? win.webContents.once('did-finish-load', r) : r())); await new Promise((r) => setTimeout(r, 3000));
+    out.okno = await win.webContents.executeJavaScript('document.body.innerText.slice(0, 120)'); out.mikrofon = await win.webContents.executeJavaScript('isSecureContext && !!navigator.mediaDevices && !!window.ukolix'); out.zkratka = shortcut;
+    const pcm = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength); out.prvni = await transcribe(pcm); const t = Date.now(); out.druha = await transcribe(pcm); out.ms = Date.now() - t;
+  } catch (e) { out.chyba = String(e); } fs.writeFileSync(file + '.json', JSON.stringify(out)); quitting = true; app.quit();
 });
 app.on('before-quit', () => { quitting = true; }); app.on('will-quit', () => globalShortcut.unregisterAll()); app.on('window-all-closed', () => {});
 const live = new Set();

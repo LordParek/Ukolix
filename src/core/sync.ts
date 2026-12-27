@@ -1,3 +1,4 @@
+import { DESKTOP, transcribeHere, type Heard } from './device';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { CLOUD, SUPABASE_KEY, SUPABASE_URL } from '../config';
 import { addGroup, commitAdds, get, groupsOf, numbered, open, say, set, whenChanged } from './store';
@@ -104,4 +105,15 @@ function sample() {
   ['Práce', 'Domov', 'Pošta'].forEach(addGroup);
   commitAdds([{ type: 'add', title: 'Zavolat instalatérovi', group: 'Domov', priority: 3, date: d(0), time: '21:30' }, { type: 'add', title: 'Nakoupit na zítra', group: 'Domov', date: d(0), checklist: ['Mléko', 'Chleba'] }, { type: 'add', title: 'Poslat podklady kolegovi', group: 'Práce', date: d(1), time: '10:00' }, { type: 'add', title: 'Připravit prezentaci', group: 'Práce', priority: 3, date: d(4), time: '09:00' }, { type: 'add', title: 'Zabalit balík k odeslání', group: 'Pošta', priority: 3, date: d(-1) }, { type: 'add', title: 'Vynést koš', group: 'Domov', date: d(2), time: '19:00', repeat: 'weekly' }]);
   say('Tohle jsou ukázkové úkoly, můžete je smazat.');
+}
+
+/** Nahrávka na text. V počítači má záložní přepis bez internetu, takže Groq není nutný. */
+let cloudOff = 0;
+export async function toText(h: Heard, ctx: unknown): Promise<{ text: string; actions?: Action[] | null; error?: string }> {
+  if (!DESKTOP || Date.now() > cloudOff) {
+    const r = await ask({ audio: h.audio, mime: h.mime, context: ctx }); if (r && (r.text || !r.error)) return r;
+    if (!DESKTOP) return r ?? { text: '', error: 'Přepis řeči potřebuje internet a přihlášení. Úkol můžete napsat.' };
+    cloudOff = Date.now() + 10 * 60_000;
+  }
+  return transcribeHere(h.blob!);
 }

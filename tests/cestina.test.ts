@@ -52,3 +52,5 @@ test('opakování', () => {
   expect(nextDate({ freq: 'monthly', day: 31 }, '2027-01-31')).toBe('2027-02-28'); expect(nextDate({ freq: 'monthly', day: 31 }, '2027-02-28')).toBe('2027-03-31');
   expect(nextDate({ freq: 'weekly', days: [0, 3] }, '2026-12-28')).toBe('2026-12-31'); expect(nextDate({ freq: 'yearly' }, '2028-02-29')).toBe('2029-02-28'); expect(nextDate({ freq: 'daily' }, '2026-12-31')).toBe('2027-01-01');
 });
+import { czech } from '../src/core/parse';
+test('slovenské přepisy z počítače', () => { expect(czech('Presuň inštalatéra na piatok')).toBe('Přesuň inštalatéra na pátek'); expect(p(czech('Zavolať mame zajtra v pět'))).toMatchObject([{ title: 'Zavolat mame', date: '2026-12-28', time: '17:00' }]); expect(p(czech('Kúpiť mlieko, zaplatiť elektřinu v utorok'))).toHaveLength(2); expect(p(czech('Áno.'))).toMatchObject([{ type: 'yes' }]); });

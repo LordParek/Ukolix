@@ -2,6 +2,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { active, alive, briefing, currentNote, finish, get, groupName, putTasks, sorted, unfinished } from './store';
+import { czech } from './parse';
 import { addDays, dueAt, iso, tasksWord, time } from './dates';
 import type { Task } from './types';
 
@@ -15,7 +16,7 @@ interface Native {
 }
 export const native = registerPlugin<Native>('Ukolix');
 
-export interface Heard { text: string; audio?: string; mime?: string; error?: string }
+export interface Heard { text: string; audio?: string; mime?: string; blob?: Blob; error?: string }
 export interface Ear { result: Promise<Heard>; stop(): void; cancel(): void }
 export function listen(on: { text(t: string): void; level(n: number): void }): Ear { return ANDROID ? androidEar(on) : microphone(on); }
 
@@ -47,8 +48,8 @@ function microphone(on: { level(n: number): void }): Ear {
     let spoke = false;
     rec.onstop = async () => {
       if (quit || !spoke) { done({ text: '', error: quit ? undefined : 'Nic jsem neslyšel.' }); return; }
-      const bytes = new Uint8Array(await new Blob(parts).arrayBuffer()); let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
-      done({ text: '', audio: btoa(s), mime: rec!.mimeType });
+      const blob = new Blob(parts), bytes = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      done({ text: '', audio: btoa(s), mime: rec!.mimeType, blob });
     };
     ctx = new AudioContext(); const an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an); const buf = new Float32Array(an.fftSize);
     const t0 = Date.now(); let quiet = t0, floor = 0.01;
@@ -63,6 +64,15 @@ function microphone(on: { level(n: number): void }): Ear {
   return { result, stop, cancel: () => { quit = true; if (rec?.state === 'recording') rec.stop(); done({ text: '' }); } };
 }
 
+/** Přepis přímo v počítači, bez internetu a bez účtu. */
+export async function transcribeHere(blob: Blob): Promise<Heard> {
+  try {
+    const ctx = new AudioContext(), sound = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close();
+    const off = new OfflineAudioContext(1, Math.ceil(sound.duration * 16000), 16000), src = off.createBufferSource(); src.buffer = sound; src.connect(off.destination); src.start();
+    const pcm = (await off.startRendering()).getChannelData(0), r = await window.ukolix!.transcribe(pcm.slice().buffer as ArrayBuffer);
+    return { text: czech(r.text), error: r.error };
+  } catch { return { text: '', error: 'Přepis řeči se nepovedl. Zkuste to znovu.' }; }
+}
 export async function speak(text: string): Promise<void> {
   if (ANDROID) { try { await native.speak({ text }); } catch { /* bez hlasu */ } return; }
   if (!('speechSynthesis' in window)) return;

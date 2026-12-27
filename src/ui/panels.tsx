@@ -67,6 +67,10 @@ export function Groups({ close }: { close: () => void }) {
   </Sheet>;
 }
 
+function SpeechPack() {
+  const [n, setN] = useState<number | null>(null), [msg, setMsg] = useState(''); useEffect(() => window.ukolix!.onProgress((x) => setN(x)), []);
+  return <><p className="mut small" style={{ marginTop: 6 }}>Řeč se přepisuje přímo v počítači. Čeština se jednou stáhne, má asi 670 MB. Model NVIDIA Parakeet, licence CC BY 4.0.</p><button className="link" onClick={async () => { setMsg('Připravuji'); const r = await window.ukolix!.transcribe(null); setMsg(r.error ?? 'Čeština je připravená.'); setN(null); }}>{n !== null && n < 1 ? `Stahuji ${Math.round(n * 100)} %` : msg || 'Připravit češtinu'}</button></>;
+}
 export function Settings({ close, go }: { close: () => void; go: Go }) {
   const s = useStore(), v = s.settings;
   const Hour = ({ k, label }: { k: 'morning' | 'evening'; label: string }) => <div className="line"><span className="mut">{label}</span><span className="row">{v[k] && <input className="in" style={{ width: 'auto', minHeight: 44 }} type="time" aria-label={`${label}, čas`} value={v[k]!} onChange={(e) => e.target.value && saveSettings({ [k]: e.target.value })} />}<Switch label={label} on={!!v[k]} set={(on) => saveSettings({ [k]: on ? (k === 'morning' ? '07:30' : '20:00') : null })} /></span></div>;
@@ -75,7 +79,7 @@ export function Settings({ close, go }: { close: () => void; go: Go }) {
     <section className="card"><h2 className="h3">Nové úkoly</h2><label className="line"><span className="mut">Upozornění</span><select value={String(v.remind)} onChange={(e) => saveSettings({ remind: num(e.target.value) })}>{opt(REMIND, v.remind)}</select></label><label className="line"><span className="mut">Priorita</span><select value={v.priority} onChange={(e) => saveSettings({ priority: +e.target.value as 1 })}>{[1, 2, 3].map((p) => <option key={p} value={p}>{PRIO[p].toLowerCase()}</option>)}</select></label></section>
     <section className="card"><h2 className="h3">Ráno a večer</h2><Hour k="morning" label="Ranní shrnutí" /><Hour k="evening" label="Večerní úklid" /><div className="line"><span className="mut">Po ťuknutí číst nahlas</span><Switch label="Po ťuknutí číst nahlas" on={v.readAloud} set={(readAloud) => saveSettings({ readAloud })} /></div></section>
     <section className="card"><h2 className="h3">Kalendář</h2><p className="mut small" style={{ marginTop: 6 }}>{ANDROID ? 'Úkoly, u kterých zapnete „Přidat do kalendáře“, se zapíšou do kalendáře v tomto telefonu, takže i do Googlu.' : 'Úkoly, u kterých zapnete „Přidat do kalendáře“, zapíše do Google kalendáře váš telefon s Androidem.'}</p></section>
-    {DESKTOP && <section className="card"><h2 className="h3">Rychlé diktování</h2><p className="mut small" style={{ marginTop: 6 }}>Kdekoli ve Windows zmáčkněte {window.ukolix!.shortcut}.</p></section>}
+    {DESKTOP && <section className="card"><h2 className="h3">Rychlé diktování</h2><p className="mut small" style={{ marginTop: 6 }}>Kdekoli ve Windows zmáčkněte {window.ukolix!.shortcut}.</p><SpeechPack /></section>}
     <button className="btn alt" onClick={() => go('skupiny')}>Skupiny, pořadí a sdílení</button>
     <section className="card">{db ? <><h2 className="h3">Účet</h2><p className="mut small" style={{ margin: '6px 0' }}>{s.user?.email}. {Object.keys(s.dirty).length ? 'Některé změny čekají na odeslání.' : s.online ? 'Vše je uložené a synchronizované.' : 'Teď bez připojení.'}</p><button className="link" onClick={signOut}>Odhlásit se</button></> : <><h2 className="h3">Zkušební verze</h2><p className="mut small" style={{ marginTop: 6 }}>Úkoly zůstávají jen v tomhle zařízení. Propojení se zapne po založení úložiště.</p></>}</section>
   </Sheet>;

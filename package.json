@@ -17,25 +17,25 @@
     "windows": "vite build && electron-builder --win --publish never"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
     "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/local-notifications": "^9.0.1",
     "@electric-sql/pglite": "^0.6.4",
+    "@fontsource/figtree": "^6.0.0",
+    "@supabase/supabase-js": "^2.121.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2",
-    "@capacitor/android": "^9.2.1",
-    "@capacitor/app": "^9.0.3",
-    "@capacitor/core": "^9.2.1",
-    "@capacitor/local-notifications": "^9.0.1",
-    "@fontsource/figtree": "^6.0.0",
-    "@supabase/supabase-js": "^2.121.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "vitest": "^5.1.2"
   },
   "build": {
     "appId": "cz.ukolix.app",
@@ -61,7 +61,12 @@
       "artifactName": "Ukolix-Windows.${ext}",
       "shortcutName": "Úkolix",
       "deleteAppDataOnUninstall": false
-    }
+    },
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-*/**"
+    ]
   },
-  "dependencies": {}
+  "dependencies": {
+    "sherpa-onnx-node": "^2.0.4"
+  }
 }

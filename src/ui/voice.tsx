@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { hush, listen, speak, type Ear } from '../core/device';
 import { parse, type Ctx } from '../core/parse';
 import { answerDelete, change, commitAdds, currentNote, get, groupName, groupsOf, numbered, perform, preview, say, sorted, undo, unfinished, useStore, briefing } from '../core/store';
-import { ask, context } from '../core/sync';
+import { ask, context, toText } from '../core/sync';
 import { addDays, dateLabel, iso, plural, remindLabel, repeatLabel, tasksWord, time, whenLabel } from '../core/dates';
 import { PRIO, type Action, type Task } from '../core/types';
 import { Icon, Seg, Sheet, type Go } from './bits';
@@ -56,15 +56,16 @@ export function Dictate({ close, go, group = null, quick }: { close: () => void;
     const e = listen({ text: (t) => me === turn.current && setText(t), level: (n) => me === turn.current && setLevel(n) }); ear.current = e;
     const h = await e.result; if (!alive.current || me !== turn.current) return;
     if (h.audio) {
-      setPhase('think'); const list = numbered(), r = await ask({ audio: h.audio, mime: h.mime, context: context(pend.current.length ? { pending: pend.current } : {}, list) }); if (!alive.current || me !== turn.current) return;
-      if (r?.text) return take(r.text, r.actions); if (again) { if (thenClose) return finishUp(400); return setPhase('wait'); }
-      setInfo(r?.error ?? (r ? 'Nic jsem neslyšel.' : 'Přepis řeči potřebuje internet a přihlášení. Úkol můžete napsat.')); return setPhase('wait');
+      setPhase('think'); const list = numbered(), r = await toText(h, context(pend.current.length ? { pending: pend.current } : {}, list)); if (!alive.current || me !== turn.current) return;
+      if (r.text) return take(r.text, r.actions); if (again && thenClose) return finishUp(400);
+      setInfo(r.error ?? 'Nic jsem neslyšel.'); return setPhase('wait');
     }
     if (h.text) return take(h.text);
     if (again) { if (thenClose) return finishUp(300); return setPhase('wait'); }
     setInfo(/match|speech|neslyšel/i.test(h.error ?? '') || !h.error ? 'Nic jsem neslyšel.' : h.error!); setPhase('wait');
   }, [take, finishUp]);
 
+  useEffect(() => window.ukolix?.onProgress((n) => setInfo(n < 1 ? `Poprvé stahuji češtinu do počítače: ${Math.round(n * 100)} %. Pak už to půjde hned.` : '')), []);
   useEffect(() => { alive.current = true; hush(); say(''); hear(); return () => { alive.current = false; ear.current?.cancel(); hush(); }; }, []);
   const today = iso(new Date()), rows = adds.map((a) => preview(a, group)), one = rows.length === 1 ? rows[0] : null;
   const L = ({ k, v }: { k: string; v: string }) => <div className="line"><span className="mut">{k}</span><b>{v}</b></div>;
@@ -113,7 +114,7 @@ export function Evening({ close, read }: { close: () => void; read?: boolean }) 
       const cur = todo()[0]; if (!cur) { await speak('Hotovo, dnešek máte uklizený.'); break; }
       if (!miss) await speak(`Úkol ${cur.title} ještě není hotový. Co s ním?`); if (!run.current) break;
       const e = listen({ text: setHeard, level: setLevel }); ear.current = e; const h = await e.result; setLevel(0); if (!run.current) break;
-      let said = h.text, acts: Action[] | null | undefined; if (h.audio) { const all = sorted([cur, ...numbered().filter((x) => x.id !== cur.id)]), r = await ask({ audio: h.audio, mime: h.mime, context: context({ current: all.indexOf(cur) + 1 }, all) }); said = r?.text ?? ''; acts = r?.actions; if (r?.error) setHint(r.error); }
+      let said = h.text, acts: Action[] | null | undefined; if (h.audio) { const all = sorted([cur, ...numbered().filter((x) => x.id !== cur.id)]), r = await toText(h, context({ current: all.indexOf(cur) + 1 }, all)); said = r.text; acts = r.actions; if (r.error) setHint(r.error); }
       if (await answer(said, acts)) miss = 0; else if (++miss > 2) { setHint('Neslyším vás, můžete odpovědět tlačítky.'); break; }
     }
     run.current = false; setVoice(false);
