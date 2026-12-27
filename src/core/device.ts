@@ -1,7 +1,7 @@
 // Co se liší mezi Androidem, Windows a prohlížečem: hlas, čtení nahlas, upozornění, widget a kalendář.
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { active, alive, briefing, currentNote, finish, get, groupName, putTasks, sorted, unfinished } from './store';
+import { active, alive, briefing, currentNote, finish, get, groupName, putTasks, saveSettings, sorted, unfinished, whenCalendar } from './store';
 import { czech } from './parse';
 import { addDays, dueAt, iso, tasksWord, time } from './dates';
 import type { Task } from './types';
@@ -127,9 +127,18 @@ export async function takeWidgetTicks() {
   if (!ANDROID) return; const { queue } = await native.takeQueue(); const ids = JSON.parse(queue || '[]') as string[];
   const rows = ids.flatMap((id) => { const t = get().tasks[id]; return t && !t.done_at && !t.deleted ? finish(t, true) : []; }); if (rows.length) putTasks(rows);
 }
+/** Předvyplněná stránka Google kalendáře. Stačí na ní dát Uložit. */
+export function calendarLink(t: Task): string {
+  const d = (s: string) => s.replace(/-/g, ''), at = dueAt(t), local = (x: Date) => `${d(iso(x))}T${String(x.getHours()).padStart(2, '0')}${String(x.getMinutes()).padStart(2, '0')}00`;
+  const dates = at ? `${local(at)}/${local(new Date(at.getTime() + 30 * 6e4))}` : `${d(t.due_date!)}/${d(addDays(t.due_date!, 1))}`;
+  return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: t.title, dates, details: t.note, ctz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+}
+/** Co jde do kalendáře z počítače, telefon už podruhé nezapíše. */
+export function openCalendar(t: Task) { saveSettings({ calWeb: [...(get().settings.calWeb ?? []).filter((x) => x !== t.id), t.id].slice(-300) }); window.open(calendarLink(t), '_blank'); }
 type Saved = Record<string, { event: string; sum: string }>;
 async function calendar() {
-  const key = 'ukolix:kalendar:' + get().user?.id, saved: Saved = JSON.parse(localStorage.getItem(key) ?? '{}'), want = alive().filter((t) => t.calendar && t.due_date), keep = new Set(want.map((t) => t.id)); let dirty = false;
+  if (get().settings.calendar === 'web') return;
+  const key = 'ukolix:kalendar:' + get().user?.id, saved: Saved = JSON.parse(localStorage.getItem(key) ?? '{}'), want = alive().filter((t) => t.calendar && t.due_date && !get().settings.calWeb?.includes(t.id)), keep = new Set(want.map((t) => t.id)); let dirty = false;
   for (const t of want) {
     const sum = [t.title, t.note, t.due_date, t.due_time].join('|'); if (saved[t.id]?.sum === sum || (t.done_at && !saved[t.id])) continue;
     const at = dueAt(t), start = at ? at.getTime() : Date.parse(t.due_date + 'T00:00:00Z');
@@ -146,5 +155,7 @@ export function refreshDevice() {
     if (ANDROID && get().user) chain = chain.then(async () => { for (const f of [androidAlarms, widget, calendar]) try { await f(); } catch (e) { console.warn(e); } });
   }, 700);
 }
-export function startDevice() { if (DESKTOP && !location.hash.startsWith('#rychle')) setInterval(desktopAlarms, 15_000); refreshDevice(); }
+export function startDevice() {
+  if (DESKTOP) whenCalendar((t) => { if (get().settings.calendar !== 'phone') openCalendar(t); });
+  if (DESKTOP && !location.hash.startsWith('#rychle')) setInterval(desktopAlarms, 15_000); refreshDevice(); }
 export { currentNote };

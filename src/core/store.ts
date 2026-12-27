@@ -67,10 +67,13 @@ export const sorted = (list: Task[]) => [...list].sort((a, b) => (a.due_date ?? 
 // ---- zápis
 let onChange = () => {};
 export const whenChanged = (f: () => void) => { onChange = f; };
+let onCalendar = (_t: Task) => {};
+export const whenCalendar = (f: (t: Task) => void) => { onCalendar = f; };
 export function putTasks(list: Task[]) {
+  const wanted = list.some((t) => t.done_at) ? [] : list.filter((t) => t.calendar && t.due_date && !t.deleted && !state.tasks[t.id]?.calendar);
   const tasks = { ...state.tasks }, dirty = { ...state.dirty };
   list.forEach((t) => { tasks[t.id] = { ...t, updated_at: later(state.tasks[t.id]?.updated_at) }; dirty[t.id] = 'task'; });
-  set({ tasks, dirty }); onChange();
+  set({ tasks, dirty }); onChange(); wanted.forEach(onCalendar);
 }
 export const patch = (id: string, p: Partial<Task>) => { const t = state.tasks[id]; if (t) putTasks([moved(t, p)]); };
 const moved = (t: Task, p: Partial<Task>): Task => ({ ...t, ...p, ...('group_id' in p && p.group_id === null ? { owner: state.user!.id } : {}) });

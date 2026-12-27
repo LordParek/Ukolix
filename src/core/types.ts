@@ -12,6 +12,8 @@ export interface Settings {
   theme: 'light' | 'dark' | 'auto'; remind: number | null; priority: 1 | 2 | 3;
   morning: string | null; evening: string | null; readAloud: boolean;
   order: string[]; boards: string[]; hidden: string[]; updated_at: string;
+  /** Kdo zapisuje do kalendáře: telefon sám, nebo počítač přes stránku Google kalendáře. */
+  calendar?: 'phone' | 'web'; calWeb?: string[];
 }
 /** Co má aplikace udělat. Stejný tvar vrací umělá inteligence i rozbor přímo v zařízení. */
 export interface Action {
