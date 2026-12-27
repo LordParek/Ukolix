@@ -66,13 +66,20 @@ function microphone(on: { level(n: number): void }): Ear {
 
 /** Je v počítači stažená čeština? Při otevření diktování ji rovnou načte do paměti, ať se pak nečeká. */
 export async function warmUp(): Promise<void> { if (DESKTOP && await window.ukolix!.speechReady()) window.ukolix!.transcribe(null); }
+/** 16 kHz mono WAV v base64: malý a rozumí mu každá služba. */
+function wav(pcm: Float32Array): string {
+  const v = new DataView(new ArrayBuffer(44 + pcm.length * 2)), str = (o: number, x: string) => [...x].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+  pcm.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+  const b = new Uint8Array(v.buffer); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s);
+}
 /** Přepis přímo v počítači, bez internetu a bez účtu. */
 export async function transcribeHere(blob: Blob): Promise<Heard> {
   try {
     const ctx = new AudioContext(), sound = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close();
     const off = new OfflineAudioContext(1, Math.ceil(sound.duration * 16000), 16000), src = off.createBufferSource(); src.buffer = sound; src.connect(off.destination); src.start();
     const pcm = (await off.startRendering()).getChannelData(0), r = await window.ukolix!.transcribe(pcm.slice().buffer as ArrayBuffer);
-    return { text: czech(r.text), error: r.error };
+    return { text: czech(r.text), error: r.error, audio: wav(pcm), mime: 'audio/wav' };
   } catch { return { text: '', error: 'Přepis řeči se nepovedl. Zkuste to znovu.' }; }
 }
 export async function speak(text: string): Promise<void> {

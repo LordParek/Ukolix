@@ -14,6 +14,8 @@ export interface Settings {
   order: string[]; boards: string[]; hidden: string[]; updated_at: string;
   /** Kdo zapisuje do kalendáře: telefon sám, nebo počítač přes stránku Google kalendáře. */
   calendar?: 'phone' | 'web'; calWeb?: string[];
+  /** Slova, která přepis řeči plete: jména, názvy, odborné výrazy. */
+  words?: string[];
 }
 /** Co má aplikace udělat. Stejný tvar vrací umělá inteligence i rozbor přímo v zařízení. */
 export interface Action {

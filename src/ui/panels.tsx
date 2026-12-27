@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ANDROID, DESKTOP, openCalendar } from '../core/device';
 import { norm } from '../core/parse';
 import { addDays, DAYS, iso, remindLabel, repeatLabel, SHORT, tasksWord, weekday, whenLabel } from '../core/dates';
-import { addGroup, active, alive, change, doneThisWeek, editGroup, get, groupName, groupsOf, isShared, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
+import { addGroup, active, alive, change, doneThisWeek, editGroup, get, groupName, groupsOf, isShared, learn, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
 import { db, invite, join, leave, signOut } from '../core/sync';
 import { PRIO, type Freq, type Task } from '../core/types';
 import { Icon, Seg, Sheet, Switch, Tick, type Go } from './bits';
@@ -16,7 +16,7 @@ export function Detail({ id, close }: { id: string; close: () => void }) {
   useEffect(() => { if (t) setTitle(t.title); }, [t?.title]); useEffect(() => { if (t) setNote(t.note); }, [t?.note]);
   if (!t || t.deleted) return <Sheet title="Úkol" close={close}><p>Tenhle úkol už neexistuje.</p></Sheet>;
   const up = (p: Partial<Task>) => patch(id, p), today = iso(new Date()), tomorrow = addDays(today, 1), r = t.repeat, at = t.due_date ?? today;
-  const save = () => { const p: Partial<Task> = {}; if (title.trim() && title.trim() !== t.title) p.title = title.trim().slice(0, 500); if (note !== t.note) p.note = note; if (Object.keys(p).length) up(p); };
+  const save = () => { const p: Partial<Task> = {}; if (title.trim() && title.trim() !== t.title) p.title = title.trim().slice(0, 500); if (note !== t.note) p.note = note; if (p.title) learn(t.title, p.title); if (Object.keys(p).length) up(p); };
   const due = (d: string | null) => up(d ? { due_date: d } : { due_date: null, due_time: null, calendar: false, repeat: null });
   const freq = (f: Freq | '') => up({ due_date: f ? at : t.due_date, repeat: !f ? null : f === 'weekly' ? { freq: f, days: [weekday(at)] } : f === 'monthly' ? { freq: f, day: +at.slice(8) } : { freq: f } });
   const inField = { width: 'auto', minHeight: 44 } as const;
@@ -73,6 +73,10 @@ function SpeechPack() {
   const [n, setN] = useState<number | null>(null), [msg, setMsg] = useState(''); useEffect(() => window.ukolix!.onProgress((x) => setN(x)), []);
   return <><p className="mut small" style={{ marginTop: 6 }}>Řeč se přepisuje přímo v počítači. Čeština se jednou stáhne, má asi 670 MB. Model NVIDIA Parakeet, licence CC BY 4.0.</p><button className="link" onClick={async () => { setMsg('Připravuji'); const r = await window.ukolix!.transcribe(null); setMsg(r.error ?? 'Čeština je připravená.'); setN(null); }}>{n !== null && n < 1 ? `Stahuji ${Math.round(n * 100)} %` : msg || 'Připravit češtinu'}</button></>;
 }
+function Words() {
+  const s = useStore(), [t, setT] = useState((s.settings.words ?? []).join(', '));
+  return <section className="card"><h2 className="h3">Moje slova</h2><p className="mut small" style={{ margin: '6px 0 10px' }}>Jména a výrazy, které diktování plete. Oddělujte je čárkou. Když opravíte název úkolu, nová slova se sem přidají sama.</p><textarea className="in" rows={2} aria-label="Moje slova" placeholder="Třeba Kolaudace, Havlíček" value={t} onChange={(e) => setT(e.target.value)} onBlur={() => saveSettings({ words: [...new Set(t.split(/[,\n]/).map((w) => w.trim().slice(0, 40)).filter(Boolean))].slice(-80) })} /></section>;
+}
 export function Settings({ close, go }: { close: () => void; go: Go }) {
   const s = useStore(), v = s.settings;
   const Hour = ({ k, label }: { k: 'morning' | 'evening'; label: string }) => <div className="line"><span className="mut">{label}</span><span className="row">{v[k] && <input className="in" style={{ width: 'auto', minHeight: 44 }} type="time" aria-label={`${label}, čas`} value={v[k]!} onChange={(e) => e.target.value && saveSettings({ [k]: e.target.value })} />}<Switch label={label} on={!!v[k]} set={(on) => saveSettings({ [k]: on ? (k === 'morning' ? '07:30' : '20:00') : null })} /></span></div>;
@@ -80,6 +84,7 @@ export function Settings({ close, go }: { close: () => void; go: Go }) {
     <section className="card stack" style={{ gap: 12 }}><h2 className="h3">Vzhled</h2><Seg label="Vzhled" v={v.theme} set={(theme) => saveSettings({ theme })} opts={[['light', 'Světlý'], ['dark', 'Tmavý'], ['auto', DESKTOP ? 'Podle Windows' : 'Podle telefonu']]} /></section>
     <section className="card"><h2 className="h3">Nové úkoly</h2><label className="line"><span className="mut">Upozornění</span><select value={String(v.remind)} onChange={(e) => saveSettings({ remind: num(e.target.value) })}>{opt(REMIND, v.remind)}</select></label><label className="line"><span className="mut">Priorita</span><select value={v.priority} onChange={(e) => saveSettings({ priority: +e.target.value as 1 })}>{[1, 2, 3].map((p) => <option key={p} value={p}>{PRIO[p].toLowerCase()}</option>)}</select></label></section>
     <section className="card"><h2 className="h3">Ráno a večer</h2><Hour k="morning" label="Ranní shrnutí" /><Hour k="evening" label="Večerní úklid" /><div className="line"><span className="mut">Po ťuknutí číst nahlas</span><Switch label="Po ťuknutí číst nahlas" on={v.readAloud} set={(readAloud) => saveSettings({ readAloud })} /></div></section>
+    <Words />
     <section className="card"><h2 className="h3">Kalendář</h2><p className="mut small" style={{ marginTop: 6 }}>Do kalendáře jde jen úkol, u kterého to řeknete nebo zapnete. Kdo ho tam má zapsat?</p><div style={{ marginTop: 10 }}><Seg label="Kdo zapisuje do kalendáře" v={v.calendar ?? (ANDROID ? 'phone' : 'web')} set={(calendar) => saveSettings({ calendar })} opts={[['web', 'Počítač'], ['phone', 'Telefon s Androidem']]} /></div><p className="mut small" style={{ marginTop: 8 }}>{(v.calendar ?? (ANDROID ? 'phone' : 'web')) === 'web' ? 'V počítači se otevře předvyplněný Google kalendář a dáte v něm Uložit. Pozdější změny úkolu se do kalendáře nepřenesou.' : 'Telefon zapíše úkol sám, bez potvrzování, a hlídá i pozdější změny. Musí v něm být Úkolix nainstalovaný.'}</p></section>
     {DESKTOP && <section className="card"><h2 className="h3">Rychlé diktování</h2><p className="mut small" style={{ marginTop: 6 }}>Kdekoli ve Windows zmáčkněte {window.ukolix!.shortcut}.</p><SpeechPack /></section>}
     <button className="btn alt" onClick={() => go('skupiny')}>Skupiny, pořadí a sdílení</button>

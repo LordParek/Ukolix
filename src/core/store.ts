@@ -78,6 +78,12 @@ export function putTasks(list: Task[]) {
 export const patch = (id: string, p: Partial<Task>) => { const t = state.tasks[id]; if (t) putTasks([moved(t, p)]); };
 const moved = (t: Task, p: Partial<Task>): Task => ({ ...t, ...p, ...('group_id' in p && p.group_id === null ? { owner: state.user!.id } : {}) });
 export function saveSettings(p: Partial<Settings>) { set({ settings: { ...state.settings, ...p, updated_at: stamp() }, dirty: { ...state.dirty, settings: 'settings' } }); onChange(); }
+/** Když člověk opraví název úkolu, zapamatuje si aplikace nová slova pro příští diktování. */
+export function learn(was: string, now: string) {
+  const old = new Set(norm(was).split(/[^a-z0-9]+/)), had = state.settings.words ?? [], known = new Set(had.map(norm));
+  const fresh = (now.match(/\p{L}{4,}/gu) ?? []).filter((w) => !old.has(norm(w)) && !known.has(norm(w)));
+  if (fresh.length && old.size > 0) saveSettings({ words: [...had, ...new Set(fresh)].slice(-80) });
+}
 export function addGroup(name: string): string | null {
   const clean = name.trim().slice(0, 60); if (!clean || norm(clean) === 'nezarazene' || norm(clean) === 'souhrn') return null;
   const had = groupsOf().find((g) => norm(g.name) === norm(clean)); if (had) return had.id;

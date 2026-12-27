@@ -87,10 +87,10 @@ export async function leave(group: string) { const { error } = await db!.from('g
 
 export function context(extra: { pending?: Action[]; current?: number } = {}, list = numbered()) {
   const now = new Date(), today = iso(now), t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  return { dnes: today, den: SHORT[weekday(today)], cas: t, groups: groupsOf().map((g) => g.name), ukoly: list.map((x, i) => ({ task: i + 1, title: x.title, group: x.group_id ? get().groups[x.group_id]?.name : null, date: x.due_date, time: x.due_time })), ...extra };
+  return { dnes: today, den: SHORT[weekday(today)], cas: t, groups: groupsOf().map((g) => g.name), slovnik: get().settings.words ?? [], ukoly: list.map((x, i) => ({ task: i + 1, title: x.title, group: x.group_id ? get().groups[x.group_id]?.name : null, date: x.due_date, time: x.due_time })), ...extra };
 }
 /** Umělá inteligence v cloudu. Když není k dispozici, vrátí null a větu rozebere aplikace sama. */
-export async function ask(body: { text?: string; audio?: string; mime?: string; context: unknown }): Promise<{ text: string; actions: Action[] | null; error?: string } | null> {
+export async function ask(body: { text?: string; alt?: string; audio?: string; mime?: string; context: unknown }): Promise<{ text: string; actions: Action[] | null; error?: string } | null> {
   if (!db || !navigator.onLine) return null;
   try {
     const stop = new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), body.audio ? 25_000 : 9_000));
@@ -107,11 +107,13 @@ function sample() {
   say('Tohle jsou ukázkové úkoly, můžete je smazat.');
 }
 
-/** Nahrávka na text. V počítači se přepisuje na místě (rychlejší, ven jde jen text), jinak na serveru. */
-export async function toText(h: Heard, ctx: unknown): Promise<{ text: string; actions?: Action[] | null; error?: string }> {
-  if (DESKTOP && await window.ukolix!.speechReady()) { const r = await transcribeHere(h.blob!); if (r.text || !r.error) return r; }
-  const r = await ask({ audio: h.audio, mime: h.mime, context: ctx }); if (r && (r.text || !r.error)) return r;
-  if (DESKTOP) return transcribeHere(h.blob!); // češtinu si poprvé stáhne
+/** Nahrávka na text. V počítači se nejdřív přepíše na místě a hned ukáže. Krátké odpovědi tím končí,
+ *  u delších vět server udělá druhý přepis a umělá inteligence porovná oba. */
+export async function toText(h: Heard, ctx: unknown, seen?: (text: string) => boolean): Promise<{ text: string; actions?: Action[] | null; error?: string }> {
+  let here: Heard | undefined;
+  if (DESKTOP && await window.ukolix!.speechReady()) { here = await transcribeHere(h.blob!); if (here.text && seen?.(here.text)) return { text: here.text }; }
+  const r = await ask({ audio: here?.audio ?? h.audio, mime: here?.audio ? here.mime : h.mime, alt: here?.text || undefined, context: ctx }); if (r && (r.text || !r.error)) return r.text ? r : here ?? r;
+  if (here) return here; if (DESKTOP) return transcribeHere(h.blob!); // češtinu si poprvé stáhne
   return r ?? { text: '', error: 'Přepis řeči potřebuje internet a přihlášení. Úkol můžete napsat.' };
 }
 /** Probudí server, zatímco člověk teprve mluví. */

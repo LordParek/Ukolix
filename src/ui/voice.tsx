@@ -22,6 +22,8 @@ export async function typed(text: string, group: string | null, go: Go) {
   const r = perform(acts, { list });
   if (r.kind === 'adds') commitAdds(r.adds, group); else if (r.kind === 'undo') { if (!undo()) say('Není co vracet.'); } else if (r.kind === 'brief') go('rano'); else if (r.kind === 'evening') go('vecer'); else if (r.kind === 'yes' || r.kind === 'no') say('Teď není co potvrzovat.');
 }
+/** Krátká odpověď (ulož, ano, zruš…), kterou aplikace vyřídí bez serveru? */
+const short = (text: string, extra: { pending?: Action[]; current?: number } = {}) => { const a = parse(text, { now: new Date(), groups: [], tasks: [], ...extra }); return a.length === 1 && ['yes', 'no', 'undo', 'brief', 'evening', 'keep'].includes(a[0].type); };
 const Wave = ({ level }: { level: number }) => <div className="wave" aria-hidden>{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ height: 6 + Math.max(0, level * 42 * (0.35 + 0.65 * Math.abs(Math.sin(i * 1.7 + level * 9)))) }} />)}</div>;
 
 type Phase = 'listen' | 'think' | 'wait' | 'end';
@@ -56,7 +58,7 @@ export function Dictate({ close, go, group = null, quick }: { close: () => void;
     const e = listen({ text: (t) => me === turn.current && setText(t), level: (n) => me === turn.current && setLevel(n) }); ear.current = e;
     const h = await e.result; if (!alive.current || me !== turn.current) return;
     if (h.audio) {
-      setPhase('think'); const list = numbered(), r = await toText(h, context(pend.current.length ? { pending: pend.current } : {}, list)); if (!alive.current || me !== turn.current) return;
+      setPhase('think'); const list = numbered(), r = await toText(h, context(pend.current.length ? { pending: pend.current } : {}, list), (t) => { if (alive.current && me === turn.current) setText(t); return short(t); }); if (!alive.current || me !== turn.current) return;
       if (r.text) return take(r.text, r.actions); if (again && thenClose) return finishUp(400);
       setInfo(r.error ?? 'Nic jsem neslyšel.'); return setPhase('wait');
     }
@@ -114,7 +116,7 @@ export function Evening({ close, read }: { close: () => void; read?: boolean }) 
       const cur = todo()[0]; if (!cur) { await speak('Hotovo, dnešek máte uklizený.'); break; }
       if (!miss) await speak(`Úkol ${cur.title} ještě není hotový. Co s ním?`); if (!run.current) break;
       const e = listen({ text: setHeard, level: setLevel }); ear.current = e; const h = await e.result; setLevel(0); if (!run.current) break;
-      let said = h.text, acts: Action[] | null | undefined; if (h.audio) { const all = sorted([cur, ...numbered().filter((x) => x.id !== cur.id)]), r = await toText(h, context({ current: all.indexOf(cur) + 1 }, all)); said = r.text; acts = r.actions; if (r.error) setHint(r.error); }
+      let said = h.text, acts: Action[] | null | undefined; if (h.audio) { const all = sorted([cur, ...numbered().filter((x) => x.id !== cur.id)]), r = await toText(h, context({ current: all.indexOf(cur) + 1 }, all), (t) => { setHeard(t); return short(t, { current: 1 }); }); said = r.text; acts = r.actions; if (r.error) setHint(r.error); }
       if (await answer(said, acts)) miss = 0; else if (++miss > 2) { setHint('Neslyším vás, můžete odpovědět tlačítky.'); break; }
     }
     run.current = false; setVoice(false);
