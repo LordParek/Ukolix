@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { hush, listen, speak, type Ear } from '../core/device';
+import { hush, listen, speak, warmUp, type Ear } from '../core/device';
 import { parse, type Ctx } from '../core/parse';
 import { answerDelete, change, commitAdds, currentNote, get, groupName, groupsOf, numbered, perform, preview, say, sorted, undo, unfinished, useStore, briefing } from '../core/store';
-import { ask, context, toText } from '../core/sync';
+import { ask, context, toText, wake } from '../core/sync';
 import { addDays, dateLabel, iso, plural, remindLabel, repeatLabel, tasksWord, time, whenLabel } from '../core/dates';
 import { PRIO, type Action, type Task } from '../core/types';
 import { Icon, Seg, Sheet, type Go } from './bits';
@@ -33,7 +33,7 @@ export function Dictate({ close, go, group = null, quick }: { close: () => void;
   const save = useCallback(() => { ear.current?.cancel(); const made = commitAdds(pend.current, group); setPending([]); setInfo(made.length === 1 ? 'Uloženo.' : `Uloženo: ${tasksWord(made.length)}.`); finishUp(); }, [group, finishUp]);
 
   const take = useCallback(async (said: string, given?: Action[] | null): Promise<void> => {
-    setPhase('think'); setText(said); const list = numbered(), full = last.current ? `${last.current}, ${said}` : said;
+    setPhase('think'); setText(said); setInfo(''); const list = numbered(), full = last.current ? `${last.current}, ${said}` : said;
     const acts = await understand(full, pend.current.length ? { pending: pend.current } : {}, list, last.current ? undefined : given); if (!alive.current) return;
     const kind = acts[0]?.type, open = currentNote();
     if (open?.ask && (kind === 'yes' || kind === 'no')) { answerDelete(kind === 'yes'); setDeleting(false); setInfo(kind === 'yes' ? 'Smazáno.' : 'Úkol zůstává.'); return finishUp(); }
@@ -66,7 +66,7 @@ export function Dictate({ close, go, group = null, quick }: { close: () => void;
   }, [take, finishUp]);
 
   useEffect(() => window.ukolix?.onProgress((n) => setInfo(n < 1 ? `Poprvé stahuji češtinu do počítače: ${Math.round(n * 100)} %. Pak už to půjde hned.` : '')), []);
-  useEffect(() => { alive.current = true; hush(); say(''); hear(); return () => { alive.current = false; ear.current?.cancel(); hush(); }; }, []);
+  useEffect(() => { alive.current = true; hush(); say(''); warmUp(); wake(); hear(); return () => { alive.current = false; ear.current?.cancel(); hush(); }; }, []);
   const today = iso(new Date()), rows = adds.map((a) => preview(a, group)), one = rows.length === 1 ? rows[0] : null;
   const L = ({ k, v }: { k: string; v: string }) => <div className="line"><span className="mut">{k}</span><b>{v}</b></div>;
   const body = <>

@@ -46,6 +46,7 @@ function transcribe(pcm) {
   clearTimeout(recIdle); const id = ++recId;
   return new Promise((ok) => { recWait.set(id, (m) => { clearTimeout(recIdle); recIdle = setTimeout(() => rec?.kill(), 10 * 60_000); ok({ text: m.text ?? '', error: m.error }); }); rec.postMessage({ id, pcm }); }); // po deseti minutách uvolní paměť
 }
+ipcMain.handle('rec-ready', () => require('node:fs').existsSync(path.join(app.getPath('userData'), 'cestina', 'encoder.int8.onnx'))); // stahuje se jako poslední
 ipcMain.handle('transcribe', (e, pcm) => (e.senderFrame?.url.startsWith('app://ukolix/') && (pcm === null || (pcm instanceof ArrayBuffer && pcm.byteLength < 16000 * 4 * 60)) ? transcribe(pcm) : { text: '', error: 'Neplatná nahrávka.' }));
 // Kontrola hotového instalátoru na GitHubu: Úkolix.exe --overit=nahravka.pcm
 const check = process.argv.find((a) => a.startsWith('--overit='));
@@ -55,7 +56,7 @@ if (check) app.whenReady().then(async () => {
     out.okno = await win.webContents.executeJavaScript('document.body.innerText.slice(0, 120)'); out.mikrofon = await win.webContents.executeJavaScript('isSecureContext && !!navigator.mediaDevices && !!window.ukolix'); out.zkratka = shortcut;
     out.slozka = app.getPath('userData'); session.defaultSession.webRequest.onSendHeaders({ urls: ['https://*.supabase.co/*'] }, (d) => { out.hlavicky = Object.values(d.requestHeaders).join(' | '); out.ua = d.requestHeaders['User-Agent']; });
     out.server = await win.webContents.executeJavaScript(`fetch('${process.env.OVERIT_URL}/auth/v1/health').then((r) => r.status, String)`);
-    const pcm = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength); out.prvni = await transcribe(pcm); const t = Date.now(); out.druha = await transcribe(pcm); out.ms = Date.now() - t;
+    const pcm = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength); out.prvni = await transcribe(pcm); const t = Date.now(); out.druha = await transcribe(pcm); out.ms = Date.now() - t; out.pripraveno = await win.webContents.executeJavaScript('window.ukolix.speechReady()');
   } catch (e) { out.chyba = String(e); } fs.writeFileSync(file + '.json', JSON.stringify(out)); quitting = true; app.quit();
 });
 app.on('before-quit', () => { quitting = true; }); app.on('will-quit', () => globalShortcut.unregisterAll()); app.on('window-all-closed', () => {});

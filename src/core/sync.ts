@@ -107,13 +107,12 @@ function sample() {
   say('Tohle jsou ukázkové úkoly, můžete je smazat.');
 }
 
-/** Nahrávka na text. V počítači má záložní přepis bez internetu, takže Groq není nutný. */
-let cloudOff = 0;
+/** Nahrávka na text. V počítači se přepisuje na místě (rychlejší, ven jde jen text), jinak na serveru. */
 export async function toText(h: Heard, ctx: unknown): Promise<{ text: string; actions?: Action[] | null; error?: string }> {
-  if (!DESKTOP || Date.now() > cloudOff) {
-    const r = await ask({ audio: h.audio, mime: h.mime, context: ctx }); if (r && (r.text || !r.error)) return r;
-    if (!DESKTOP) return r ?? { text: '', error: 'Přepis řeči potřebuje internet a přihlášení. Úkol můžete napsat.' };
-    cloudOff = Date.now() + 10 * 60_000;
-  }
-  return transcribeHere(h.blob!);
+  if (DESKTOP && await window.ukolix!.speechReady()) { const r = await transcribeHere(h.blob!); if (r.text || !r.error) return r; }
+  const r = await ask({ audio: h.audio, mime: h.mime, context: ctx }); if (r && (r.text || !r.error)) return r;
+  if (DESKTOP) return transcribeHere(h.blob!); // češtinu si poprvé stáhne
+  return r ?? { text: '', error: 'Přepis řeči potřebuje internet a přihlášení. Úkol můžete napsat.' };
 }
+/** Probudí server, zatímco člověk teprve mluví. */
+export function wake() { if (db && navigator.onLine) fetch(`${SUPABASE_URL}/functions/v1/porozumet`, { method: 'OPTIONS' }).catch(() => {}); }

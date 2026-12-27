@@ -58,12 +58,14 @@ function microphone(on: { level(n: number): void }): Ear {
       an.getFloatTimeDomainData(buf); let sum = 0; for (const v of buf) sum += v * v; const rms = Math.sqrt(sum / buf.length), now = Date.now();
       if (now - t0 < 300) floor = Math.max(0.004, Math.min(0.02, rms)); on.level(Math.min(1, rms * 9));
       if (rms > Math.max(0.012, floor * 2.2)) { if (now - t0 > 250) spoke = true; quiet = now; }
-      if ((spoke && now - quiet > 1700) || (!spoke && now - t0 > 8000) || now - t0 > 45_000) stop();
+      if ((spoke && now - quiet > 1400) || (!spoke && now - t0 > 8000) || now - t0 > 45_000) stop();
     }, 50);
   })();
   return { result, stop, cancel: () => { quit = true; if (rec?.state === 'recording') rec.stop(); done({ text: '' }); } };
 }
 
+/** Je v počítači stažená čeština? Při otevření diktování ji rovnou načte do paměti, ať se pak nečeká. */
+export async function warmUp(): Promise<void> { if (DESKTOP && await window.ukolix!.speechReady()) window.ukolix!.transcribe(null); }
 /** Přepis přímo v počítači, bez internetu a bez účtu. */
 export async function transcribeHere(blob: Blob): Promise<Heard> {
   try {
