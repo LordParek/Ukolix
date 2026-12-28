@@ -1,7 +1,7 @@
 // Zkouška porozumění na skutečných modelech. Dočasná funkce s jednorázovým klíčem, po zkoušce se smaže. Věty jsou smyšlené.
 import { readFileSync } from 'node:fs'; import { randomBytes } from 'node:crypto';
 const ref = readFileSync('src/config.ts', 'utf8').match(/https:\/\/([a-z0-9]+)\.supabase\.co/)[1], tok = process.env.SUPABASE_ACCESS_TOKEN.trim(), pass = randomBytes(24).toString('hex'), slug = 'zkouska-' + randomBytes(5).toString('hex');
-const MODELS = (process.env.MODELS || '@cf/google/gemma-4-26b-a4b-it,@cf/openai/gpt-oss-120b,@cf/zai-org/glm-4.7-flash,@cf/mistralai/mistral-small-3.1-24b-instruct').split(',');
+const MODELS = (process.env.MODELS || '@cf/google/gemma-4-26b-a4b-it').split(',');
 const base = { dnes: '2026-12-28', den: 'po', cas: '13:20', groups: ['Poštovní', 'Práce', 'Domov'], slovnik: ['Kolaudace'], ukoly: [{ task: 1, title: 'Kolaudace', group: 'Poštovní', date: '2026-12-28', time: '09:00' }, { task: 2, title: 'Úklid pračky', group: 'Domov', date: '2026-12-29', time: '09:00' }, { task: 3, title: 'Zavolat mámě', group: null, date: null, time: null }] };
 const has = (s, ...w) => w.every((x) => (s ?? '').toLowerCase().includes(x)), dig = (s) => (s ?? '').replace(/\D/g, '');
 const T = [
@@ -15,9 +15,16 @@ const T = [
   ['seznam', { veta: 'Udělej mi seznam na zítřejší nákup, potřebuju mlíko, vajíčka, máslo a prášek na praní' }, (a) => a.length === 1 && has(a[0].title, 'nák') && a[0].date === '2026-12-29' && a[0].checklist?.length === 4],
   ['důvod do popisu', { veta: 'Musím napsat Lence do práce kvůli té faktuře za listopad, chybí tam IČO, nejpozději ve středu' }, (a) => a.length === 1 && has(a[0].title, 'napsat', 'len') && a[0].date === '2026-12-30' && has(a[0].title + a[0].note, 'ičo', 'faktu')],
   ['neznámý úkol', { veta: 'Smaž tu schůzku s účetní' }, (a) => a.length === 1 && ['ask', 'unknown'].includes(a[0].type)],
+  ['nové: popis s adresou', { veta: 'Zapiš si že v sobotu dopoledne v deset jedeme na oslavu k Novákům, je to Dlouhá 15 v Berouně a máme přivézt dort' }, (a) => a.length === 1 && has(a[0].title, 'oslav') && a[0].date === '2027-01-02' && a[0].time === '10:00' && has(a[0].note, 'dlouhá 15', 'dort')],
+  ['nové: jen myšlenka', { veta: 'Ježiš nesmím zapomenout zaplatit tu elektřinu' }, (a) => a.length === 1 && a[0].type === 'add' && has(a[0].title, 'zaplatit', 'elekt') && !a[0].date],
+  ['nové: změna času', { veta: 'Kolaudaci posuň o hodinu později' }, (a) => a.length === 1 && a[0].type === 'update' && a[0].task === 1 && a[0].time === '10:00'],
+  ['nové: skupina a priorita', { veta: 'Tu mámu dej do skupiny domov a dej tomu nízkou prioritu' }, (a) => a.length === 1 && a[0].type === 'update' && a[0].task === 3 && a[0].group === 'Domov' && a[0].priority === 1],
+  ['nové: měsíční', { veta: 'Patnáctého každý měsíc platit nájem, připomeň mi to den předem' }, (a) => a.length === 1 && has(a[0].title, 'nájem') && a[0].repeat === 'monthly' && a[0].repeat_day === 15 && a[0].remind === 1440],
+  ['nové: tři úkoly', { veta: 'Zítra musím umýt auto, objednat pneumatiky a večer vyvenčit psa' }, (a) => a.length === 3 && a.every((x) => x.type === 'add' && x.date === '2026-12-29') && a[2].time === '19:00'],
+  ['nové: uložit', { veta: 'Jo to je dobrý, tak to ulož', pending: [{ type: 'add', title: 'Vyměnit žárovku' }] }, (a) => a.length === 1 && a[0].type === 'yes'],
 ];
-const src = readFileSync('supabase/functions/porozumet/index.ts', 'utf8'), cut = src.slice(0, src.indexOf('Deno.serve(')).replaceAll('AbortSignal.timeout(8000)', 'AbortSignal.timeout(30000)') + `
-Deno.serve(async (req) => { if (req.headers.get('x-zkouska') !== '${pass}') return new Response('', { status: 404 }); const b = await req.json(), t = Date.now(); try { const a = await one({ url: CF + '/v1', key: cfKey!, model: b.model, strict: false }, JSON.stringify(b.data)); return Response.json({ a, ms: Date.now() - t }); } catch (e) { return Response.json({ e: String(e).slice(0, 200), ms: Date.now() - t }); } });`;
+const src = readFileSync('supabase/functions/porozumet/index.ts', 'utf8'), cut = src.slice(0, src.indexOf('Deno.serve(')).replaceAll('AbortSignal.timeout(14_000)', 'AbortSignal.timeout(30000)') + `
+Deno.serve(async (req) => { if (req.headers.get('x-zkouska') !== '${pass}') return new Response('', { status: 404 }); const b = await req.json(), t = Date.now(); try { const a = await one({ url: CF + '/v1', key: cfKey!, model: b.model, strict: false }, question(b.data.veta, (({ veta, veta_2, ...c }) => c)(b.data), b.data.veta_2)); check(a as unknown[], b.data); return Response.json({ a, ms: Date.now() - t }); } catch (e) { return Response.json({ e: String(e).slice(0, 200), ms: Date.now() - t }); } });`;
 const api = (path, o) => fetch(`https://api.supabase.com/v1/projects/${ref}/functions${path}`, { ...o, headers: { Authorization: `Bearer ${tok}` } });
 const f = new FormData(); f.append('metadata', JSON.stringify({ name: slug, entrypoint_path: 'index.ts', verify_jwt: false })); f.append('file', new Blob([cut], { type: 'application/typescript' }), 'index.ts');
 const d = await api(`/deploy?slug=${slug}`, { method: 'POST', body: f }); if (!d.ok) { console.log('VYSLEDEK nasazení', d.status, (await d.text()).slice(0, 200)); process.exit(1); }
