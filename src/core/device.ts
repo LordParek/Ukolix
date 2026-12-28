@@ -148,12 +148,12 @@ let asked = false;
 async function androidAlarms() {
   if (!asked) {
     asked = true; await LocalNotifications.requestPermissions();
-    await LocalNotifications.createChannel({ id: 'ukoly', name: 'Úkoly', importance: 4, visibility: 1 });
+    await LocalNotifications.createChannel({ id: 'pripominky', name: 'Připomínky úkolů', importance: 4, visibility: 1, vibration: true }); LocalNotifications.deleteChannel({ id: 'ukoly' }).catch(() => {}); // starý kanál nevibroval a dodatečně to změnit nejde
     await LocalNotifications.registerActionTypes({ types: [{ id: 'ukol', actions: [{ id: 'hotovo', title: 'Dokončeno' }, { id: 'posunout', title: 'Posunout' }, { id: 'nechat', title: 'Nechat být' }] }] });
   }
   const want = alarms().slice(0, 60), had = await LocalNotifications.getPending();
   if (had.notifications.length) await LocalNotifications.cancel({ notifications: had.notifications.map((n) => ({ id: n.id })) });
-  if (want.length) await LocalNotifications.schedule({ notifications: want.map((a) => ({ id: num(a.id), title: a.title, body: a.body, channelId: 'ukoly', smallIcon: 'ic_stat_ukolix', actionTypeId: a.task ? 'ukol' : undefined, extra: { go: a.go, task: a.task }, schedule: { at: a.at, allowWhileIdle: true } })) });
+  if (want.length) await LocalNotifications.schedule({ notifications: want.map((a) => ({ id: num(a.id), title: a.title, body: a.body, channelId: 'pripominky', smallIcon: 'ic_stat_ukolix', actionTypeId: a.task ? 'ukol' : undefined, extra: { go: a.go, task: a.task }, schedule: { at: a.at, allowWhileIdle: true } })) });
 }
 let checked = new Date();
 function desktopAlarms() { // běží, dokud je aplikace u hodin
