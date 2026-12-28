@@ -1,5 +1,5 @@
 name: Zkouška porozumění
-on: { push: { branches: [zkouska-ai] } }
+on: { workflow_dispatch: }
 permissions: { contents: read }
 jobs:
   ai:
