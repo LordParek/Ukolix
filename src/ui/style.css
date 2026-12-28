@@ -35,3 +35,5 @@ button,input,textarea,select{font:inherit;color:inherit}button{border:0;backgrou
 .comp{min-width:0}.pc .comp{flex:1 1 220px}.pc .comp .in{width:100%}.btn.out{display:flex;align-items:center;justify-content:center}.veil .h1{overflow-wrap:anywhere}
 .pc>.toast{position:sticky;top:12px;z-index:4}
 .toast.upd{background:var(--btn);color:#fff}
+.home{font:inherit;font-weight:inherit;color:inherit;min-height:44px;cursor:pointer}.home:hover{color:var(--acc)}
+.task.done.today .in2,.note.done{background:var(--n1)}.task.done .open,.task.done .pr,.note.done .open,.note.done .pr,.tr.done .open,.tr.done .w,.tr.done .g,.tr.done .pr{opacity:.62}.done .tick{color:var(--acc)}

@@ -38,7 +38,7 @@ function Phone({ go }: { go: Go }) {
       {!list.length ? <Empty first={!all.length} /> : board ? <div className="board">{list.map((t) => <NoteCard key={t.id} t={t} go={go} />)}</div>
         : sections(list, now).map((x) => <section key={x.k} className="stack" style={{ gap: 8 }}><h2 className={`h3 ${x.k === 'late' ? 'red' : ''}`} style={{ fontSize: 15 }}>{x.name}</h2>{x.items.map((t) => <TaskRow key={t.id} t={t} go={go} showGroup={cur === '*'} />)}</section>)}</>}</div>
     <div className="foot"><UpdateBar /><Toast />{page === 'ukoly' && <Composer group={cur === '*' || cur === NONE ? null : cur} go={go} />}</div>
-    <nav className="nav"><button aria-current={page === 'ukoly' ? 'page' : undefined} onClick={() => setPage('ukoly')}>Úkoly</button><button className="mic" aria-label="Diktovat" onClick={() => go(cur === '*' || cur === NONE || page === 'historie' ? 'diktovat' : 'diktovat/' + cur)}><Icon n="mic" s={27} /></button><button aria-current={page === 'historie' ? 'page' : undefined} onClick={() => setPage('historie')}>Historie</button></nav>
+    <nav className="nav"><button aria-current={page === 'ukoly' ? 'page' : undefined} onClick={() => { if (page === 'ukoly') setTab('*'); setPage('ukoly'); }}>Úkoly</button><button className="mic" aria-label="Diktovat" onClick={() => go(cur === '*' || cur === NONE || page === 'historie' ? 'diktovat' : 'diktovat/' + cur)}><Icon n="mic" s={27} /></button><button aria-current={page === 'historie' ? 'page' : undefined} onClick={() => setPage('historie')}>Historie</button></nav>
   </main>;
 }
 
@@ -47,7 +47,7 @@ function Desk({ go }: { go: Go }) {
   const cols = [...groups.map((g) => ({ id: g.id, name: g.name })), ...(loose || !groups.length ? [{ id: NONE, name: 'Nezařazené' }] : [])], key = (id: string) => id || 'none', on = cols.filter((c) => !s.settings.hidden.includes(key(c.id)));
   const flip = (list: 'hidden' | 'boards', id: string, v: boolean) => saveSettings({ [list]: v ? [...new Set([...s.settings[list], key(id)])] : s.settings[list].filter((x) => x !== key(id)) });
   return <main className="pc">
-    <header><h1 style={{ fontSize: 28 }}>Úkolix</h1><Seg main label="Pohled" v={view as 'cols'} set={setView} opts={[['cols', 'Skupiny vedle sebe'], ['sum' as 'cols', 'Souhrn']]} /><Composer group={null} go={go} /><button className="btn s" onClick={() => go('diktovat')}><Icon n="mic" s={20} />Diktovat</button>
+    <header><h1 style={{ fontSize: 28 }}><button className="home" title="Hlavní stránka" onClick={() => { setView('cols'); scrollTo({ top: 0 }); }}>Úkolix</button></h1><Seg main label="Pohled" v={view as 'cols'} set={setView} opts={[['cols', 'Skupiny vedle sebe'], ['sum' as 'cols', 'Souhrn']]} /><Composer group={null} go={go} /><button className="btn s" onClick={() => go('diktovat')}><Icon n="mic" s={20} />Diktovat</button>
       <button className="plain" aria-current={view === 'find' ? 'page' : undefined} onClick={() => setView('find')}>Hledat</button><button className="plain" aria-current={view === 'hist' ? 'page' : undefined} onClick={() => setView('hist')}>Historie</button><button className="plain" onClick={() => go('nastaveni')}>Nastavení</button></header>
     <UpdateBar /><Toast />
     {(view === 'cols' || view === 'sum') && <div className="row wrap"><span className="mut small">Zobrazit skupiny</span>{cols.map((c) => <label className="check" key={c.id}><input type="checkbox" checked={on.includes(c)} onChange={(e) => flip('hidden', c.id, !e.target.checked)} />{c.name}</label>)}
