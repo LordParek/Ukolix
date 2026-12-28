@@ -12,7 +12,7 @@ export interface PhoneCalendar { id: string; name: string; account: string; goog
 interface Native {
   listen(o: { language: string }): Promise<void>; stopListening(): Promise<void>; cancelListening(): Promise<void>;
   speak(o: { text: string }): Promise<void>; hush(): Promise<void>;
-  setWidget(o: { json: string }): Promise<void>; takeQueue(): Promise<{ queue: string }>;
+  setWidget(o: { json: string }): Promise<void>; takeQueue(): Promise<{ queue: string; back?: string }>; setWidgetKey(o: { url: string; key: string; owner: string }): Promise<void>; widgetOwner(): Promise<{ owner: string; key: string }>;
   calendars(o: { ask: boolean }): Promise<{ granted: boolean; list: PhoneCalendar[] }>; openAppSettings(): Promise<void>; keyboard(): Promise<void>;
   saveEvent(o: { id?: string; calendar?: string; title: string; note: string; start: number; end: number; allDay: boolean }): Promise<{ id: string }>; removeEvent(o: { id: string }): Promise<void>;
   latest(): Promise<{ tag: string }>; update(o: { tag: string; ask?: boolean }): Promise<void>; addListener(e: 'update', f: (d: { percent?: number; confirm?: boolean; error?: string }) => void): Promise<PluginListenerHandle>;
@@ -131,12 +131,24 @@ function desktopAlarms() { // běží, dokud je aplikace u hodin
 
 // ---- widget a kalendář (Android)
 async function widget() {
-  const list = sorted(active()).slice(0, 100);
-  await native.setWidget({ json: JSON.stringify(list.map((t) => ({ id: t.id, date: t.due_date ?? '', time: t.due_time ? time(t.due_time) : '', title: t.title, info: groupName(t.group_id) + (t.due_time ? ', ' + time(t.due_time) : ''), priority: t.priority }))) });
+  const today = iso(new Date()), done = alive().filter((t) => t.done_at && t.due_date && t.due_date <= today && iso(new Date(t.done_at)) === today).slice(0, 20);
+  await native.setWidget({ json: JSON.stringify([...sorted(active()).slice(0, 100), ...done].map((t) => ({ id: t.id, date: t.due_date ?? '', time: t.due_time ? time(t.due_time) : '', title: t.title, info: groupName(t.group_id) + (t.due_time ? ', ' + time(t.due_time) : ''), priority: t.priority, ...(t.done_at ? { done: true } : {}) }))) });
 }
+/** Widget dostane vlastní klíč, aby fungoval i se zavřenou aplikací. */
+let keyed = false;
+async function widgetKey() {
+  const u = get().user?.id; if (keyed || !u) return;
+  if (import.meta.env.VITE_LOCAL) { keyed = true; return native.setWidgetKey({ url: 'http://10.0.2.2:8787/', key: 'zkouska', owner: u }); }
+  if (!get().online) return; if ((await native.widgetOwner()).owner === u) { keyed = true; return; }
+  const { url, klic } = await widgetServer({ typ: 'klic' }); await native.setWidgetKey({ url, key: klic, owner: u }); keyed = true;
+}
+let widgetServer: (body: object) => Promise<any> = async () => { throw new Error('Bez přihlášení to nejde.'); };
+export const useWidgetServer = (f: typeof widgetServer) => { widgetServer = f; };
+/** Při odhlášení widget zapomene klíč i úkoly. */
+export async function forgetWidget() { if (!ANDROID) return; keyed = false; const { key } = await native.widgetOwner(); await native.setWidgetKey({ url: '', key: '', owner: '' }); await native.takeQueue(); await native.setWidget({ json: '[]' }); if (key) await widgetServer({ typ: 'zrusit', klic: key }).catch(() => {}); }
 export async function takeWidgetTicks() {
-  if (!ANDROID) return; const { queue } = await native.takeQueue(); const ids = JSON.parse(queue || '[]') as string[];
-  const rows = ids.flatMap((id) => { const t = get().tasks[id]; return t && !t.done_at && !t.deleted ? finish(t, true) : []; }); if (rows.length) putTasks(rows);
+  if (!ANDROID) return; const { queue, back } = await native.takeQueue(); const ids = JSON.parse(queue || '[]') as string[];
+  const rows = ids.flatMap((id) => { const t = get().tasks[id]; return t && !t.done_at && !t.deleted ? finish(t, true) : []; }).concat((JSON.parse(back || '[]') as string[]).flatMap((id) => { const t = get().tasks[id]; return t?.done_at && !t.deleted ? finish(t, false) : []; })); if (rows.length) putTasks(rows);
 }
 /** Předvyplněná stránka Google kalendáře. Stačí na ní dát Uložit. */
 export function calendarLink(t: Task): string {
@@ -215,7 +227,7 @@ export function refreshDevice() {
   clearTimeout(timer); timer = setTimeout(() => {
     if (window.ukolix) window.ukolix.badge(unfinished().length);
     if (!ANDROID && get().user && (get().settings.gcal?.linked || (!checkedLink && get().online)) && !location.hash.startsWith('#rychle')) soon();
-    if (ANDROID && get().user) chain = chain.then(async () => { for (const f of [androidAlarms, widget, calendar]) try { await f(); } catch (e) { console.warn(e); } });
+    if (ANDROID && get().user) chain = chain.then(async () => { for (const f of [androidAlarms, widget, widgetKey, calendar]) try { await f(); } catch (e) { console.warn(e); } });
   }, 700);
 }
 export function startDevice() {

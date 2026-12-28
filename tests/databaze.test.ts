@@ -64,6 +64,6 @@ test('sdílenou skupinu smaže jen vlastník, druhý může odejít', async () =
 
 test('klíče ke kalendáři nepřečte nikdo z aplikace', async () => {
   await db.exec(`insert into calendar_links(id, google_token, ics_key) values ('${A}', 'tajne', 'k')`);
-  for (const sql of ['select * from calendar_links', `update calendar_links set ics_key = 'x'`, `insert into calendar_links(id) values ('${B}')`]) await expect(as(A, sql)).rejects.toThrow(/permission denied/);
+  for (const sql of ['select * from widget_keys', 'select * from calendar_links', `update calendar_links set ics_key = 'x'`, `insert into calendar_links(id) values ('${B}')`]) await expect(as(A, sql)).rejects.toThrow(/permission denied/);
   await db.exec('set role anon'); await expect(db.query('select * from calendar_links')).rejects.toThrow(/permission denied/); await db.exec('reset role');
 });

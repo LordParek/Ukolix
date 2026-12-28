@@ -5,6 +5,7 @@ import { answerDelete, change, commitAdds, currentNote, get, groupName, groupsOf
 import { ask, context, toText, wake } from '../core/sync';
 import { addDays, dateLabel, iso, plural, remindLabel, repeatLabel, tasksWord, time, whenLabel } from '../core/dates';
 import { PRIO, type Action, type Task } from '../core/types';
+import { AddEdit } from './edit';
 import { GroupTag, Icon, Seg, Sheet, type Go } from './bits';
 
 export async function understand(text: string, extra: { pending?: Action[]; current?: number } = {}, list = numbered(), given?: Action[] | null): Promise<Action[]> {
@@ -35,7 +36,7 @@ const Wave = ({ level }: { level: number }) => <div className="wave" aria-hidden
 
 type Phase = 'listen' | 'think' | 'wait' | 'end';
 export function Dictate({ close, go, group = null, quick, shared }: { shared?: string; close: () => void; go: Go; group?: string | null; quick?: boolean }) {
-  const [phase, setPhase] = useState<Phase>('listen'), [text, setText] = useState(''), [level, setLevel] = useState(0), [adds, setAdds] = useState<Action[]>([]), [info, setInfo] = useState(''), [deleting, setDeleting] = useState(false), [edit, setEdit] = useState('');
+  const [phase, setPhase] = useState<Phase>('listen'), [text, setText] = useState(''), [level, setLevel] = useState(0), [adds, setAdds] = useState<Action[]>([]), [info, setInfo] = useState(''), [deleting, setDeleting] = useState(false), [edit, setEdit] = useState(''), [at, setAt] = useState(-1);
   const ear = useRef<Ear | null>(null), alive = useRef(true), pend = useRef<Action[]>([]), last = useRef(''), turn = useRef(0), s = useStore();
   const setPending = (a: Action[]) => { pend.current = a; setAdds(a); };
   const finishUp = useCallback((ms = 900) => { setPhase('end'); setTimeout(() => alive.current && close(), ms); }, [close]);
@@ -53,7 +54,7 @@ export function Dictate({ close, go, group = null, quick, shared }: { shared?: s
     if (pend.current.length && kind === 'unknown') { setInfo('Nerozuměl jsem. Řekněte „ulož“, nebo co opravit.'); return hear(true); }
     const r = perform(acts, { list }); last.current = '';
     if (r.kind === 'brief') return go('rano-cti'); if (r.kind === 'evening') return go('vecer');
-    if (r.kind === 'adds') { setPending(r.adds); setInfo(r.text); return hear(true); }
+    if (r.kind === 'adds') { setPending(r.adds); setAt(-1); setInfo(r.text); return hear(true); }
     setInfo(r.text);
     if (r.kind === 'ask') { setDeleting(true); await speak(r.text); return hear(true); }
     if (r.kind === 'message') { if (acts.some((a) => a.type === 'ask')) last.current = full; await speak(r.text); return hear(true); }
@@ -77,7 +78,9 @@ export function Dictate({ close, go, group = null, quick, shared }: { shared?: s
   useEffect(() => window.ukolix?.onProgress((n) => setInfo(n < 1 ? `Poprvé stahuji češtinu do počítače: ${Math.round(n * 100)} %. Pak už to půjde hned.` : '')), []);
   useEffect(() => { alive.current = true; hush(); say(''); if (shared) { setText(shared.length > 160 ? shared.slice(0, 160) + '…' : shared); setPhase('think'); fromShared(shared).then((a) => { if (!alive.current) return; setPending(a); setPhase('wait'); }); } else { warmUp(); wake(); hear(); } return () => { alive.current = false; ear.current?.cancel(); hush(); }; }, []);
   const today = iso(new Date()), rows = adds.map((a) => preview(a, group)), one = rows.length === 1 ? rows[0] : null;
-  const L = ({ k, v }: { k: string; v: string }) => <div className="line"><span className="mut">{k}</span><b>{v}</b></div>;
+  /** Ruční úprava: mikrofon se vypne, aby do ní nemluvil. */
+  const handEdit = () => { if (phase !== 'listen') return; turn.current++; ear.current?.cancel(); setLevel(0); setPhase('wait'); };
+  const fix = (i: number, p: Partial<Action>) => setPending(pend.current.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const body = <>
     <div className="hear stack" aria-live="polite">
       <div className="row sp"><h2 className="h3" style={{ fontSize: 18 }}>{phase === 'listen' ? 'Poslouchám' : phase === 'think' ? 'Přemýšlím' : phase === 'end' ? 'Hotovo' : 'Mikrofon je vypnutý'}</h2><button className="link" onClick={close}>{adds.length ? 'Zrušit' : 'Zavřít'}</button></div>
@@ -85,8 +88,9 @@ export function Dictate({ close, go, group = null, quick, shared }: { shared?: s
       {phase === 'listen' ? <button className="btn s" style={{ background: '#8FD6C6', color: '#0B2F2A' }} onClick={() => ear.current?.stop()}>Domluvil jsem</button> : phase === 'wait' ? <button className="btn s" style={{ background: '#8FD6C6', color: '#0B2F2A' }} onClick={() => hear(adds.length > 0 || deleting)}><Icon n="mic" s={20} />Mluvit znovu</button> : null}
     </div>
     {info && <p className="h3" role="status">{info}</p>}
-    {one && <div><p className="mut small">Rozuměl jsem</p><h2 className="h2" style={{ marginBottom: 6 }}>{one.title}</h2><div className="line top"><span className="mut">Popis</span>{one.note ? <span className="nt">{one.note}</span> : <span className="mut">žádný</span>}</div><div className="line"><span className="mut">Skupina</span><GroupTag id={one.group_id} /></div><L k="Priorita" v={PRIO[one.priority]} /><L k="Termín" v={whenLabel(one, today)} /><L k="Upozornění" v={one.due_time ? remindLabel(one.remind) : 'žádné'} />{one.repeat && <L k="Opakování" v={repeatLabel(one.repeat)} />}{one.checklist.length > 0 && <L k="Checklist" v={one.checklist.map((c) => c.t).join(', ')} />}<L k="Kalendář" v={one.calendar ? 'přidat' : 'nepřidávat'} /></div>}
-    {rows.length > 1 && <div><p className="mut small">Rozuměl jsem</p><h2 className="h2" style={{ marginBottom: 6 }}>{plural(rows.length, 'nový úkol', 'nové úkoly', 'nových úkolů')}</h2>{rows.map((t) => <div className="line" key={t.id}><span style={{ textAlign: 'left', minWidth: 0 }}><b style={{ textAlign: 'left' }}>{t.title}</b>{t.note && <span className="mut small" style={{ display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.note}</span>}</span><span style={{ textAlign: 'right', flex: 'none', maxWidth: '45%' }}><GroupTag id={t.group_id} /><span className="mut small" style={{ display: 'block' }}>{whenLabel(t, today)}</span></span></div>)}</div>}
+    {rows.length > 0 && phase !== 'end' && <div><p className="mut small">{rows.length === 1 ? 'Rozuměl jsem. Co nesedí, ťuknutím změňte.' : `Rozuměl jsem: ${plural(rows.length, 'nový úkol', 'nové úkoly', 'nových úkolů')}. Ťuknutím úkol upravíte.`}</p>
+      <fieldset disabled={phase === 'think'} onFocusCapture={handEdit} onChangeCapture={handEdit} onPointerDownCapture={handEdit}>{one ? <AddEdit t={one} a={adds[0]} set={(p) => fix(0, p)} /> : rows.map((t, i) => at === i ? <div className="card" key={i} style={{ margin: '8px 0' }}><AddEdit t={t} a={adds[i]} set={(p) => fix(i, p)} /><div className="row sp"><button className="link red" onClick={() => { setPending(adds.filter((_, j) => j !== i)); setAt(-1); }}>Tenhle neukládat</button><button className="link" onClick={() => setAt(-1)}>Hotovo</button></div></div>
+        : <button className="line" key={i} onClick={() => setAt(i)}><span style={{ textAlign: 'left', minWidth: 0 }}><b style={{ textAlign: 'left' }}>{t.title}</b>{t.note && <span className="mut small" style={{ display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.note}</span>}</span><span style={{ textAlign: 'right', flex: 'none', maxWidth: '45%' }}><GroupTag id={t.group_id} /><span className="mut small" style={{ display: 'block' }}>{whenLabel(t, today)}</span></span></button>)}</fieldset></div>}
     {adds.length > 0 && phase !== 'end' && <><button className="btn" onClick={save}>{adds.length === 1 ? 'Uložit úkol' : `Uložit ${tasksWord(adds.length)}`}</button><p className="mut small" style={{ textAlign: 'center' }}>Stačí říct „ulož“. Opravíte to taky hlasem, třeba „ne, až v pátek“.</p></>}
     {deleting && phase !== 'end' && <div className="two"><button className="btn" onClick={() => { ear.current?.cancel(); answerDelete(true); finishUp(0); }}>Ano, smazat</button><button className="btn alt" onClick={() => { ear.current?.cancel(); answerDelete(false); finishUp(0); }}>Ne</button></div>}
     {!adds.length && !deleting && phase === 'wait' && <form onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { const v = edit; setEdit(''); take(v); } }}><input className="in" value={edit} onChange={(e) => setEdit(e.target.value)} placeholder="Nebo to napište a dejte Enter" aria-label="Napsat úkol nebo příkaz" /></form>}

@@ -244,7 +244,8 @@ public class UkolixPlugin extends Plugin {
     @PluginMethod
     public void takeQueue(PluginCall call) {
         JSObject o = new JSObject();
-        o.put("queue", WidgetData.takeQueue(getContext()));
+        o.put("queue", WidgetData.takeQueue(getContext(), "queue"));
+        o.put("back", WidgetData.takeQueue(getContext(), "back"));
         call.resolve(o);
     }
 
@@ -407,6 +408,28 @@ public class UkolixPlugin extends Plugin {
             if (m != null) m.showSoftInput(web, 0);
             call.resolve();
         });
+    }
+
+    /** Klíč, se kterým widget synchronizuje sám. Prázdný ho vypne (odhlášení). */
+    @PluginMethod
+    public void setWidgetKey(PluginCall call) {
+        String url = call.getString("url", ""), key = call.getString("key", "");
+        boolean debug = (getContext().getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (key.isEmpty()) {
+            WidgetSync.stop(getContext());
+            WidgetData.setKey(getContext(), null, null, null);
+        } else if (url.startsWith("https://") || debug) {
+            WidgetData.setKey(getContext(), url, key, call.getString("owner", ""));
+            WidgetSync.start(getContext());
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void widgetOwner(PluginCall call) {
+        String[] key = WidgetData.key(getContext());
+        if (key != null) WidgetSync.start(getContext());
+        call.resolve(new JSObject().put("owner", key == null ? "" : key[2]).put("key", key == null ? "" : key[1]));
     }
 
     // ---- aktualizace

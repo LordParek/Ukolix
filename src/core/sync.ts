@@ -1,4 +1,4 @@
-import { DESKTOP, transcribeHere, useServer, type Heard } from './device';
+import { DESKTOP, transcribeHere, forgetWidget, useServer, useWidgetServer, type Heard } from './device';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { CLOUD, SUPABASE_KEY, SUPABASE_URL } from '../config';
 import { addGroup, commitAdds, get, groupsOf, numbered, open, say, set, whenChanged } from './store';
@@ -80,7 +80,7 @@ export async function signIn(email: string, password: string, name: string | nul
   if (!data.session) return 'Účet je založený, ale čeká na potvrzení e-mailu. Vypněte v Supabase volbu Confirm email.';
   await db!.from('profiles').upsert({ id: data.user!.id, name: name.trim() || email.split('@')[0] }); return '';
 }
-export async function signOut() { await sync(); if (Object.keys(get().dirty).length && !confirm('Některé změny se ještě neodeslaly. Opravdu se odhlásit?')) return; await db!.auth.signOut(); }
+export async function signOut() { await sync(); if (Object.keys(get().dirty).length && !confirm('Některé změny se ještě neodeslaly. Opravdu se odhlásit?')) return; await forgetWidget().catch(() => {}); await db!.auth.signOut(); }
 export async function invite(group: string): Promise<string> { await sync(); const { data, error } = await db!.rpc('create_invite', { g: group }); if (error) throw new Error(error.message); return data as string; }
 export async function join(code: string): Promise<string> { const { data, error } = await db!.rpc('accept_invite', { c: code }); if (error) throw new Error(error.message); await sync(); return data as string; }
 export async function leave(group: string) { const { error } = await db!.from('group_members').delete().eq('group_id', group).eq('user_id', get().user!.id); if (error) throw new Error(error.message); await sync(); }
@@ -124,3 +124,4 @@ useServer(async (body) => {
   const { data, error } = await db.functions.invoke('kalendar', { body }); if (!error) return data;
   let m = ''; try { m = (await (error as any).context.json()).error; } catch { /* nic */ } throw new Error(m || 'Server kalendáře neodpovídá, zkusím to později.');
 });
+useWidgetServer(async (body) => { if (!db) throw new Error('bez serveru'); const { data, error } = await db.functions.invoke('widget', { body }); if (error) throw error; return { url: `${SUPABASE_URL}/functions/v1/widget`, ...data }; });

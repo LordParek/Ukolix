@@ -54,6 +54,7 @@ public class BigWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         for (int id : ids) draw(c, m, id);
+        WidgetSync.start(c);
         m.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
     }
 }

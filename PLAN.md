@@ -1,7 +1,9 @@
 # Připravené pro příští verzi (větev priste, nevydáno)
 Vydává se najednou, až to uživatel řekne: sloučit do main a ručně spustit „Sestavit Úkolix“.
 - Popis v náhledu při diktování (jeden i víc úkolů), dlouhý přepis se zmenší.
-- Barevný štítek skupiny v Souhrnu na mobilu i počítači.
+- Každá skupina má svou barvu (štítek, záložky, nadpisy sloupců) a jde změnit ve Skupinách.
+- Náhled před uložením jde celý upravit ručně: název, popis, skupina, priorita, termín, upozornění, kalendář, opakování. U víc úkolů jde některý vynechat.
+- V úkolu zelené Uložit a výrazné modré Dokončeno místo Hotovo.
 
 # Co přidat příště
 Odsouhlasené, začne se, až bude na počítači i v mobilu verze 1.0.12 s aktualizacemi:

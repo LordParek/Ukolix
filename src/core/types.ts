@@ -16,6 +16,8 @@ export interface Settings {
   calendar?: 'phone' | 'web'; calWeb?: string[];
   /** Slova, která přepis řeči plete: jména, názvy, odborné výrazy. */
   words?: string[];
+  /** Barvy skupin, které si člověk vybral. */
+  colors?: Record<string, number>;
   /** Google kalendář propojený přihlášením. Klíče má jen server. */
   gcal?: { linked: boolean; email?: string } | null;
 }

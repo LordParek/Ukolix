@@ -25,26 +25,65 @@ final class WidgetData {
         refresh(c);
     }
 
-    static synchronized String takeQueue(Context c) {
-        String q = store(c).getString("queue", "[]");
-        store(c).edit().remove("queue").apply();
+    /** Adresa, klíč a komu patří; null, když widget sám nesynchronizuje. */
+    static String[] key(Context c) {
+        SharedPreferences p = store(c);
+        String url = p.getString("url", null), key = p.getString("key", null);
+        return url == null || key == null ? null : new String[] { url, key, p.getString("owner", "") };
+    }
+
+    static synchronized void setKey(Context c, String url, String key, String owner) {
+        store(c).edit().putString("url", url).putString("key", key).putString("owner", owner).apply();
+    }
+
+    /** Server převzal odškrtnutí a poslal nový seznam. Co člověk ťukl mezitím, zůstává ve frontě. */
+    static synchronized void synced(Context c, String json, List<String> done, List<String> back) {
+        List<String> q = list(c, "queue"), b = list(c, "back");
+        List<String> undone = new ArrayList<>(done), redone = new ArrayList<>(back);
+        undone.removeAll(q); // odeslané jako hotové, ale člověk to mezitím vrátil
+        redone.removeAll(b);
+        q.removeAll(done);
+        b.removeAll(back);
+        for (String id : undone) if (!b.contains(id)) b.add(id);
+        for (String id : redone) if (!q.contains(id)) q.add(id);
+        store(c).edit().putString("tasks", json).putString("queue", new JSONArray(q).toString()).putString("back", new JSONArray(b).toString()).apply();
+        refresh(c);
+        if (!undone.isEmpty() || !redone.isEmpty()) WidgetSync.now(c);
+    }
+
+    static synchronized String takeQueue(Context c, String name) {
+        String q = store(c).getString(name, "[]");
+        store(c).edit().remove(name).apply();
         return q;
     }
 
-    private static List<String> queue(Context c) {
+    static synchronized List<String> list(Context c, String name) {
         List<String> out = new ArrayList<>();
         try {
-            JSONArray a = new JSONArray(store(c).getString("queue", "[]"));
+            JSONArray a = new JSONArray(store(c).getString(name, "[]"));
             for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
         } catch (JSONException ignored) {}
         return out;
     }
 
+    private static boolean isDone(JSONObject t, List<String> queue, List<String> back) {
+        String id = t.optString("id");
+        return queue.contains(id) || (t.optBoolean("done") && !back.contains(id));
+    }
+
     static synchronized void toggle(Context c, String id) {
-        List<String> q = queue(c);
-        if (!q.remove(id)) q.add(id);
-        store(c).edit().putString("queue", new JSONArray(q).toString()).apply();
+        List<String> q = list(c, "queue"), b = list(c, "back");
+        boolean was = q.contains(id);
+        try {
+            JSONArray a = new JSONArray(store(c).getString("tasks", "[]"));
+            for (int i = 0; i < a.length() && !was; i++) was = id.equals(a.getJSONObject(i).optString("id")) && isDone(a.getJSONObject(i), q, b);
+        } catch (JSONException ignored) {}
+        if (was) {
+            if (!q.remove(id)) b.add(id);
+        } else if (!b.remove(id)) q.add(id);
+        store(c).edit().putString("queue", new JSONArray(q).toString()).putString("back", new JSONArray(b).toString()).apply();
         refresh(c);
+        WidgetSync.now(c);
     }
 
     /** Pro seznam: po termínu, dnešní, a když jich zbývá málo, nejbližší další do čtyř. Odškrtnuté jsou dole. */
@@ -52,14 +91,14 @@ final class WidgetData {
         List<JSONObject> out = new ArrayList<>(), finished = new ArrayList<>();
         for (JSONObject t : today(c)) (t.optBoolean("done") ? finished : out).add(t);
         String day = LocalDate.now().toString();
-        List<String> done = queue(c);
+        List<String> q = list(c, "queue"), back = list(c, "back");
         try {
             JSONArray a = new JSONArray(store(c).getString("tasks", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject t = a.getJSONObject(i);
                 String date = t.getString("date");
                 if (!date.isEmpty() && date.compareTo(day) <= 0) continue;
-                boolean ticked = done.contains(t.getString("id"));
+                boolean ticked = isDone(t, q, back);
                 t.put("next", true).put("done", ticked);
                 if (ticked) finished.add(t);
                 else if (out.size() < 4) out.add(t);
@@ -90,14 +129,14 @@ final class WidgetData {
     static synchronized List<JSONObject> today(Context c) {
         List<JSONObject> out = new ArrayList<>();
         String day = LocalDate.now().toString();
-        List<String> done = queue(c);
+        List<String> q = list(c, "queue"), back = list(c, "back");
         try {
             JSONArray a = new JSONArray(store(c).getString("tasks", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject t = a.getJSONObject(i);
                 if (t.getString("date").isEmpty() || t.getString("date").compareTo(day) > 0) continue;
                 t.put("late", t.getString("date").compareTo(day) < 0);
-                t.put("done", done.contains(t.getString("id")));
+                t.put("done", isDone(t, q, back));
                 out.add(t);
             }
         } catch (JSONException ignored) {}

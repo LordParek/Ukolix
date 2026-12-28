@@ -183,3 +183,15 @@ alter table public.calendar_links enable row level security;
 revoke all on public.calendar_links from public, anon, authenticated;
 grant select, insert, update, delete on public.calendar_links to service_role;
 grant select on public.tasks, public.group_members to service_role;
+
+-- Klíče widgetů v telefonech. Ukládá se jen otisk, samotný klíč zná jen telefon.
+create table if not exists public.widget_keys (
+  hash text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table public.widget_keys enable row level security;
+revoke all on public.widget_keys from public, anon, authenticated;
+grant select, insert, delete on public.widget_keys to service_role;
+grant select, insert, update on public.tasks to service_role;
+grant select on public.groups to service_role;

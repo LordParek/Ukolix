@@ -1,8 +1,8 @@
 import { ANDROID } from '../core/device';
 import { APK, installUpdate, updateText, useUpdate } from '../core/update';
 import { useRef, useState, type ReactNode } from 'react';
-import { bucket, dateLabel, iso, addDays, whenLabel } from '../core/dates';
-import { answerDelete, change, groupHue, groupName, say, toggle, undo, useNote } from '../core/store';
+import { bucket, dateLabel, iso, addDays, whenLabel, remindLabel } from '../core/dates';
+import { answerDelete, change, groupHue, groupName, HUES, say, toggle, undo, useNote } from '../core/store';
 import { PRIO, type Task } from '../core/types';
 
 const P = { mic: 'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3', search: 'M16.5 16.5L21 21M4 10.500a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0', cog: 'M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0', plus: 'M12 5v14M5 12h14', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', left: 'M19 12H5M11 6l-6 6 6 6', right: 'M5 12h14M13 6l6 6-6 6', sound: 'M4 10v4h3.500l4.500 4V6L7.500 10zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11', moon: 'M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z', check: 'M5 12.500l5 5 9-11' };
@@ -51,3 +51,8 @@ export const Sheet = ({ title, close, children, label = 'Zavřít', mid }: { tit
 export const Switch = ({ on, set, label, off }: { on: boolean; set: (v: boolean) => void; label: string; off?: boolean }) => <button className="sw" role="switch" aria-checked={on} aria-label={label} disabled={off} style={{ opacity: off ? 0.4 : 1 }} onClick={() => set(!on)}><i /></button>;
 export const Seg = <T extends string>({ v, set, opts, main, small, label }: { v: T; set: (v: T) => void; opts: [T, string][]; main?: boolean; small?: boolean; label: string }) => <div className={`seg ${main ? 'main' : ''} ${small ? 's' : ''}`} role="group" aria-label={label}>{opts.map(([k, n]) => <button key={k} aria-pressed={v === k} onClick={() => set(k)}>{n}</button>)}</div>;
 export { dateLabel };
+export const REMIND = [null, 0, 10, 30, 60, 180, 1440, 2880];
+export const opt = (list: (number | null)[], v: number | null) => (list.includes(v) ? list : [...list, v]).map((m) => <option key={String(m)} value={String(m)}>{remindLabel(m)}</option>);
+export const num = (v: string) => (v === 'null' ? null : +v);
+export { HUES };
+export const Dot = ({ id }: { id: string | null }) => { const h = groupHue(id); return h === null ? null : <i className="dot" style={{ '--h': h } as React.CSSProperties} aria-hidden />; };

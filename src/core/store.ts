@@ -58,11 +58,12 @@ export const groupsOf = (s = state): Group[] => {
   return all.sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name, 'cs'));
 };
 export const groupName = (id: string | null, s = state) => (id && s.groups[id] && !s.groups[id].deleted ? s.groups[id].name : 'Nezařazené');
-/** Barva skupiny: drží se jí i po přeřazení a dvě skupiny nemají stejnou, dokud barvy stačí. */
-const HUES = [165, 265, 25, 330, 95, 205, 50, 300];
+export const HUES: [number, string][] = [[165, 'zelenomodrá'], [265, 'fialová'], [28, 'oranžová'], [210, 'modrá'], [335, 'růžová'], [100, 'zelená'], [50, 'žlutá'], [0, 'červená'], [190, 'tyrkysová'], [295, 'purpurová']];
+/** Barva skupiny: vybraná v nastavení, jinak automatická. Automatické se neopakují, dokud barvy stačí. */
 export function groupHue(id: string | null, s = state): number | null {
-  if (!id || !s.groups[id] || s.groups[id].deleted) return null; const used = new Set<number>();
-  for (const g of Object.values(s.groups).filter((x) => !x.deleted).map((x) => x.id).sort()) { let i = [...g].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length; if (used.size < HUES.length) while (used.has(i)) i = (i + 1) % HUES.length; used.add(i); if (g === id) return HUES[i]; } return null;
+  if (!id || !s.groups[id] || s.groups[id].deleted) return null; const own = s.settings.colors ?? {}; if (own[id] !== undefined) return own[id];
+  const all = Object.values(s.groups).filter((g) => !g.deleted), used = new Set(all.map((g) => HUES.findIndex(([h]) => h === own[g.id])).filter((i) => i >= 0));
+  for (const g of all.filter((x) => own[x.id] === undefined).map((x) => x.id).sort()) { if (used.size >= HUES.length) used.clear(); const i = HUES.findIndex((_, n) => !used.has(n)); used.add(i); if (g === id) return HUES[i][0]; } return null;
 }
 export const isShared = (id: string, s = state) => s.members.filter((m) => m.group_id === id).length > 1;
 export const partners = (id: string, s = state) => s.members.filter((m) => m.group_id === id && m.user_id !== s.user?.id).map((m) => s.names[m.user_id] || 'druhý člověk');
@@ -93,9 +94,11 @@ export function learn(was: string, now: string) {
 export function addGroup(name: string): string | null {
   const clean = name.trim().slice(0, 60); if (!clean || norm(clean) === 'nezarazene' || norm(clean) === 'souhrn') return null;
   const had = groupsOf().find((g) => norm(g.name) === norm(clean)); if (had) return had.id;
+  const before = new Map(groupsOf().map((x) => [x.id, groupHue(x.id)]));
   const g: Group = { id: uuid(), name: clean, owner: state.user!.id, deleted: false, updated_at: stamp() };
   set({ groups: { ...state.groups, [g.id]: g }, members: [...state.members, { group_id: g.id, user_id: g.owner }], dirty: { ...state.dirty, [g.id]: 'group' } });
-  saveSettings({ order: [...groupsOf().map((x) => x.id).filter((x) => x !== g.id), g.id] }); return g.id;
+  const colors: Record<string, number> = {}; for (const x of groupsOf()) if (x.id !== g.id) colors[x.id] = before.get(x.id)!; // dosavadní barvy se novou skupinou nezmění
+  saveSettings({ colors: { ...state.settings.colors, ...colors }, order: [...groupsOf().map((x) => x.id).filter((x) => x !== g.id), g.id] }); return g.id;
 }
 export function editGroup(id: string, p: Partial<Pick<Group, 'name' | 'deleted'>>) {
   const g = state.groups[id]; if (!g) return;
