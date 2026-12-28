@@ -179,10 +179,13 @@ async function toGoogle() {
   try {
     for (let i = 0; i < todo.length; i += 20) { const part = todo.slice(i, i + 20), was = new Map(part.map((id) => [id, ids.has(id) ? sum(get().tasks[id]) : null])); await server({ typ: 'zapsat', ids: part, zona: Intl.DateTimeFormat().resolvedOptions().timeZone }); was.forEach((v, id) => { if (v === null) delete saved[id]; else saved[id] = v; }); localStorage.setItem(keep('google'), JSON.stringify(saved)); }
   } catch (e) { error = (e as Error).message; if (/přestalo platit|není propojený/.test(error)) { saveSettings({ gcal: null }); } }
-  if (ANDROID && !error) { const old = readSaved(); if (Object.keys(old).length) { for (const k of Object.keys(old)) try { await native.removeEvent({ id: old[k].event }); } catch { /* už tam není */ } localStorage.setItem(keep('kalendar'), '{}'); } } // ať to tam není dvakrát
+  if (ANDROID) { const old = readSaved(); if (Object.keys(old).length) { for (const k of Object.keys(old)) { try { await native.removeEvent({ id: old[k].event }); delete old[k]; } catch (e) { console.warn('úklid kopie', e); } } localStorage.setItem(keep('kalendar'), JSON.stringify(old)); } } // ať to tam není dvakrát; co nejde smazat, zkusí příště
   setCal({ written: Object.keys(saved).length, error });
 }
+let checkedLink = false;
 async function calendar() {
+  // Dokud nevíme od serveru, jestli je propojený Google, telefon do svého kalendáře nic nepíše. Jinak by tam vznikaly kopie.
+  if (!checkedLink && get().user?.id !== 'mistni') { if (!get().online) return; try { await googleState(); checkedLink = true; } catch (e) { console.warn('propojení', e); if (ANDROID) return; } }
   const s = get().settings; if (s.gcal?.linked) return toGoogle(); if (!ANDROID || s.calendar === 'web') return;
   if (!s.calendar && get().online) saveSettings({ calendar: 'phone' }); // ať to počítač přestane dělat taky
   const all = wantsCalendar(), want = all.filter((t) => !s.calWeb?.includes(t.id)), ids = new Set(want.map((t) => t.id)), saved = readSaved(), ask = want.length > 0 && !askedCal; if (ask) askedCal = true;
@@ -211,7 +214,7 @@ let timer: ReturnType<typeof setTimeout> | undefined, chain = Promise.resolve();
 export function refreshDevice() {
   clearTimeout(timer); timer = setTimeout(() => {
     if (window.ukolix) window.ukolix.badge(unfinished().length);
-    if (!ANDROID && get().user && get().settings.gcal?.linked && !location.hash.startsWith('#rychle')) soon();
+    if (!ANDROID && get().user && (get().settings.gcal?.linked || (!checkedLink && get().online)) && !location.hash.startsWith('#rychle')) soon();
     if (ANDROID && get().user) chain = chain.then(async () => { for (const f of [androidAlarms, widget, calendar]) try { await f(); } catch (e) { console.warn(e); } });
   }, 700);
 }
