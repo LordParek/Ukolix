@@ -171,6 +171,21 @@ export function tidy(text: string): string {
     .replace(/^\s*,\s*/, '');
 }
 
+/** „Název bude…, popis bude…“: co člověk výslovně pojmenuje, to platí. */
+const NEXT = String.raw`(?=[,.;]?\s*(?:a\s+)?(?:popis|do popisu|název|připome[nň]|upozorn|termín|skupin|priorit|(?:vysok|nízk|středn)\S+ priorit|(?:dej|přidej|hoď|zařaď) (?:mi )?(?:to|ho|ji)\b|(?:mi )?udělej|na zítra|na dnes)|[.;]?\s*$)`;
+function named(text: string, ctx: Ctx): Action[] | null {
+  const add = text.match(/^\s*(?:přidej|dej|napiš|dopiš|zapiš)\s+(?:mi\s+)?(?:do|k|ke)\s+(.+?)\s+(?:do\s+)?popisu?[:,]?\s+(?:že\s+)?(.+)$/iu);
+  if (add && !/^popisu?$/i.test(add[1])) { const hit = find(add[1], ctx); return [hit.task ? { type: 'update', task: hit.task, note: cap(add[2].replace(/[.\s]+$/, '')) } : { type: 'ask', question: hit.question }]; }
+  if (!/název\S*\s+(bude|je|úkolu)|popisu?\s*(bude|je|dej|napiš|úkolu|že|[:,])|do popisu/iu.test(text)) return null;
+  let rest = text, title = '', note = '';
+  rest = rest.replace(new RegExp(String.raw`(?:bude\s+)?(?:(?:s|jeho)\s+)?název(?:em)?(?:\s+(?:bude|je|úkolu))*[:,]?\s+(.+?)(?=[,.;]|\s+(?:a\s+)?popis|\s*$)`, 'iu'), (_m, x) => { title = x; return ' '; });
+  rest = rest.replace(new RegExp(String.raw`(?:a\s+)?(?:do\s+)?popisu?(?:\s+(?:bude|je|dej|napiš|úkolu))*[:,]?\s+(?:že\s+)?(.+?)` + NEXT, 'iu'), (_m, x) => { note = x; return ' '; });
+  if (!title && !note) return null;
+  rest = rest.replace(/(?:udělej|vytvoř|založ|přidej|zapiš)\s+(?:mi\s+)?(?:nový\s+)?úkol/giu, ' ').replace(/\s*[,.;…]+\s*/g, ' ').trim();
+  const r = read(rest, ctx), t = title || r.title; if (!t) return null;
+  return [{ ...r, type: 'add', title: cap(t.trim()), ...(note ? { note: cap(note.replace(/,?\s*dej tam\s+/giu, ', ').replace(/[,.\s]+$/, '').trim()) } : {}) }];
+}
+
 export function parse(text: string, ctx: Ctx): Action[] {
   text = tidy(text);
   const low = norm(text).trim().replace(/[.!?…]+$/, '');
@@ -191,6 +206,7 @@ export function parse(text: string, ctx: Ctx): Action[] {
   if (/^(ne[, ]+)?(vrat|zpet)/.test(low)) return [{ type: 'undo' }];
   if (/^(co|precti|jak[ey]|shrn|rekni)/.test(low) && /(dnes|plan|ceka|ukoly)/.test(low)) return [{ type: 'brief' }];
   if (/vecerni uklid|uklidit den|uklid dne/.test(low)) return [{ type: 'evening' }];
+  if (!ctx.pending?.length) { const n = named(text, ctx); if (n) return n; }
   if (ctx.pending?.length) {
     const r = read(text.replace(/^\s*ne[, ]+(až\s+)?/i, ''), ctx), fixes = COPY.some((k) => r[k] !== undefined);
     if (fixes && (!r.title || !verb(r.title) || /^(zmen|dej|ne)/.test(low))) return ctx.pending.map((p, i, all) => {

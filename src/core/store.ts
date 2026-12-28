@@ -173,9 +173,10 @@ export function perform(actions: Action[], opts: { keep?: (id: string) => void; 
     if (a.type === 'keep') { opts.keep?.(t.id); says.push('Necháno: ' + t.title); continue; }
     if (a.type === 'delete') { del = t; continue; }
     if (a.type === 'done' || a.type === 'undone') { finish(t, a.type === 'done').forEach((x) => rows.set(x.id, x)); says.push((a.type === 'done' ? 'Hotovo: ' : 'Vráceno mezi úkoly: ') + t.title); continue; }
+    if (a.note && t.note && !t.note.includes(a.note)) a.note = `${t.note}\n${a.note}`; // popis se doplňuje, nepřepisuje
     const p = fields(a, t), n = moved(t, p); rows.set(t.id, n);
     if (a.calendar && !n.calendar) { says.push('Do kalendáře jde jen úkol s termínem: ' + t.title); if (Object.keys(p).length === 1) rows.delete(t.id); continue; }
-    const what = [p.due_date !== undefined || p.due_time ? whenLabel(n, today) : '', 'group_id' in p ? 'skupina ' + groupName(n.group_id) : '', p.priority ? 'priorita ' + ['', 'nízká', 'střední', 'vysoká'][p.priority] : '', a.calendar ? 'v kalendáři' : ''].filter(Boolean).join(', ');
+    const what = [p.due_date !== undefined || p.due_time ? whenLabel(n, today) : '', 'group_id' in p ? 'skupina ' + groupName(n.group_id) : '', p.priority ? 'priorita ' + ['', 'nízká', 'střední', 'vysoká'][p.priority] : '', a.calendar ? 'v kalendáři' : '', p.note !== undefined ? 'doplněn popis' : ''].filter(Boolean).join(', ');
     says.push('Změněno: ' + n.title + (what ? ', ' + what : ''));
   }
   if (rows.size) change([...rows.values()], says.join('. ') + '.'); else if (says.length) say(says.join('. ') + '.');

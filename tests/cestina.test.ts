@@ -67,3 +67,9 @@ const slip: [string, object[]][] = [
 ];
 test.each(slip)('přeřeknutí: %s', (t, want) => { const r = p(t); expect(r).toHaveLength(want.length); expect(r).toMatchObject(want); });
 test('oprava rozpracovaného', () => { const pending = [{ type: 'add' as const, title: 'Pokus' }]; expect(p('Ne, až v pátek', { pending })).toMatchObject([{ title: 'Pokus', date: '2027-01-01' }]); });
+const pojmenovane: [string, object][] = [
+  ['Udělej mi úkol, Bude název energetická inspekce, Popis bude, že potřebuji vyřídit telefon s Petrem Novotným, Dej tam telefon 601 234 567, Připomeň mi to, mi udělej, že... ...to musím dát do práce zítra v osm', { type: 'add', title: 'Energetická inspekce', note: 'Potřebuji vyřídit telefon s Petrem Novotným, telefon 601 234 567', date: '2026-12-28', time: '08:00' }],
+  ['Název bude revize kotle a popis bude domluvit s Karlem', { title: 'Revize kotle', note: 'Domluvit s Karlem' }],
+];
+test.each(pojmenovane)('název a popis: %s', (t, want) => { const r = p(t); expect(r).toHaveLength(1); expect(r[0]).toMatchObject(want); });
+test('běžný úkol se slovem popis zůstane', () => expect(p('Napsat popis produktu zítra')[0].title).toMatch(/popis/i));

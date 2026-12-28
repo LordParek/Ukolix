@@ -99,9 +99,17 @@ function question(text: string, ctx: Record<string, unknown>, alt = ""): string 
 }
 type A = Record<string, any>;
 /** Dává odpověď smysl? Prázdná, ukecaná nebo mířící na neexistující úkol neplatí, zkusí se další model. */
-function check(actions: unknown[], ctx: Record<string, unknown>): A[] {
+const DAY = [/\bpondel/, /\buter/, /\bstred[auy]\b/, /\bctvrt(ek|ku)\b/, /\bpat(ek|ku)\b/, /\bsobot/, /\bnedel[ei]\b/];
+/** Zazní v řeči jediný den v týdnu a nic jiného o datu? Pak platí nejbližší takový den, i kdyby se model spletl. */
+function onlyDay(text: string, today: string): string | null {
+  const t = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), said = DAY.map((r, i) => (r.test(t) ? i : -1)).filter((i) => i >= 0);
+  if (said.length !== 1 || /pristi|dalsi|\bza\b|tyden|tydn|dnes|zitra|zejtra|pozitri|\bne\b|kazd|\d+\s*\./.test(t)) return null;
+  const d = new Date(`${today}T12:00:00Z`); do d.setUTCDate(d.getUTCDate() + 1); while ((d.getUTCDay() + 6) % 7 !== said[0]); return d.toISOString().slice(0, 10);
+}
+function check(actions: unknown[], ctx: Record<string, unknown>, text = ""): A[] {
   const list = actions as A[], count = Array.isArray(ctx.ukoly) ? ctx.ukoly.length : 0, pending = Array.isArray(ctx.pending) && ctx.pending.length > 0;
   if (!list.length) throw new Error("prázdná odpověď");
+  const day = list.length === 1 && list[0].date && !list[0].repeat ? onlyDay(text, String(ctx.dnes)) : null; if (day) list[0].date = day;
   for (const a of list) {
     if (a.type === "add" && (!a.title?.trim() || a.title.length > 90 || /(název|popis)\s+bude|udělej mi úkol/i.test(a.title))) throw new Error("špatný název");
     if (pending && a.type === "update") throw new Error("změna místo rozpracovaného");
@@ -119,7 +127,7 @@ function understand(text: string, ctx: Record<string, unknown>, alt = ""): Promi
     let next = 0, open = 0, done = false, timer = 0;
     const go = () => {
       clearTimeout(timer); if (done || next >= models.length) return; const m = models[next++];
-      open++; one(m, user).then((a) => { const good = check(a, ctx); done = true; clearTimeout(timer); ok(good); }).catch((e) => { console.error(`${m.model}: ${String(e).slice(0, 200)}`); open--; if (done) return; if (next < models.length) go(); else if (!open) no(e); });
+      open++; one(m, user).then((a) => { const good = check(a, ctx, text); done = true; clearTimeout(timer); ok(good); }).catch((e) => { console.error(`${m.model}: ${String(e).slice(0, 200)}`); open--; if (done) return; if (next < models.length) go(); else if (!open) no(e); });
       timer = setTimeout(go, 5000);
     };
     go();
