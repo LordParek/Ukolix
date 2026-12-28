@@ -18,13 +18,13 @@ public class WidgetList extends RemoteViewsService {
         return new Rows(getApplicationContext(), intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0));
     }
 
-    private static class Rows implements RemoteViewsFactory {
+    static class Rows implements RemoteViewsFactory {
 
         private final Context c;
         private List<JSONObject> list = new ArrayList<>();
 
         private final int widget;
-        private boolean compact;
+        boolean compact;
 
         Rows(Context c, int widget) {
             this.c = c;
