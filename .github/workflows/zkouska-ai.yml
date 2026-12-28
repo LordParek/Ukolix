@@ -1,0 +1,11 @@
+name: Zkouška porozumění
+on: { push: { branches: [zkouska-ai] } }
+permissions: { contents: read }
+jobs:
+  ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: node zkouska-ai.mjs
+        env: { SUPABASE_ACCESS_TOKEN: "${{ secrets.SUPABASE_ACCESS_TOKEN }}" }
