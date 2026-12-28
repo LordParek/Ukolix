@@ -11,7 +11,7 @@ async function as<R = any>(who: string, sql: string): Promise<R[]> {
 }
 beforeAll(async () => {
   db = new PGlite();
-  await db.exec(`create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key);
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
     grant usage on schema auth to authenticated; grant usage on schema public to authenticated, anon; grant execute on function auth.uid() to authenticated;
     create publication supabase_realtime;
@@ -60,4 +60,10 @@ test('sdílenou skupinu smaže jen vlastník, druhý může odejít', async () =
   await as(B, `delete from group_members where group_id = '${G}' and user_id = '${B}'`);
   expect(await as(B, 'select * from groups')).toHaveLength(0);
   expect((await as(A, 'select name from groups'))[0].name).toBe('Doma 2');
+});
+
+test('klíče ke kalendáři nepřečte nikdo z aplikace', async () => {
+  await db.exec(`insert into calendar_links(id, google_token, ics_key) values ('${A}', 'tajne', 'k')`);
+  for (const sql of ['select * from calendar_links', `update calendar_links set ics_key = 'x'`, `insert into calendar_links(id) values ('${B}')`]) await expect(as(A, sql)).rejects.toThrow(/permission denied/);
+  await db.exec('set role anon'); await expect(db.query('select * from calendar_links')).rejects.toThrow(/permission denied/); await db.exec('reset role');
 });

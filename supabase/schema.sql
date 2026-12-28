@@ -171,3 +171,15 @@ do $$ declare t text; begin
     end loop;
   end if;
 end $$;
+
+-- Propojení s kalendářem. Obsahuje klíče, proto sem smí jen server (funkce kalendar), nikdy aplikace.
+create table if not exists public.calendar_links (
+  id uuid primary key references auth.users(id) on delete cascade,
+  google_token text, google_email text, google_calendar text,
+  ics_key text unique,
+  updated_at timestamptz not null default now()
+);
+alter table public.calendar_links enable row level security;
+revoke all on public.calendar_links from public, anon, authenticated;
+grant select, insert, update, delete on public.calendar_links to service_role;
+grant select on public.tasks, public.group_members to service_role;

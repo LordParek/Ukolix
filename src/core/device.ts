@@ -160,35 +160,30 @@ async function look(ask: boolean): Promise<boolean> {
   setCal({ known: true, granted, list, chosen, error: granted && !list.length ? 'V telefonu není žádný kalendář, do kterého by šlo zapisovat. Přidejte v nastavení telefonu účet Google.' : '' }); return granted && !!chosen;
 }
 // ---- přímo do Google kalendáře, z kteréhokoli zařízení
-export const GOOGLE_URL = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
-async function google(body: object, g = get().settings.gcal!): Promise<{ kalendar?: string }> {
-  let j: { ok?: boolean; chyba?: string; kalendar?: string };
-  try { const r = await fetch(g.url!, { method: 'POST', body: JSON.stringify({ klic: g.key, ...body }), signal: AbortSignal.timeout(30_000) }); j = await r.json(); }
-  catch { throw new Error(navigator.onLine ? 'Skript v Googlu neodpovídá. Zkontrolujte, že je nasazený jako webová aplikace a přístup má Kdokoli.' : 'Teď nejde internet, zapíše se to později.'); }
-  if (!j.ok) throw new Error(j.chyba || 'Google kalendář zápis odmítl.'); return j;
+export interface Link { moznost: boolean; google: boolean; email: string; ics: string }
+/** Server, který drží propojení. Dosadí ho sync.ts, aby se soubory nezacyklily. */
+let server: (body: object) => Promise<any> = async () => { throw new Error('Bez přihlášení to nejde.'); };
+export const useServer = (f: typeof server) => { server = f; };
+export const calendarServer = (body: object) => server(body);
+/** Zjistí stav propojení a sladí s ním nastavení. */
+export async function googleState(): Promise<Link> {
+  const l: Link = await server({ typ: 'stav' }), had = get().settings.gcal;
+  if (l.google !== !!had?.linked || (l.google && l.email !== had?.email)) { if (!l.google) localStorage.removeItem(keep('google')); saveSettings({ gcal: l.google ? { linked: true, email: l.email } : null }); if (l.google) soon(); } return l;
 }
-export function googleKey(): string { const g = get().settings.gcal; if (g) return g.key; const key = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join(''); saveSettings({ gcal: { key } }); return key; }
-export async function linkGoogle(url: string) {
-  const u = url.trim(); if (!GOOGLE_URL.test(u)) throw new Error('Tohle není adresa webové aplikace. Začíná https://script.google.com/macros/s/ a končí /exec.');
-  const g = { key: googleKey(), url: u }, { kalendar } = await google({ typ: 'test' }, g); saveSettings({ gcal: { ...g, name: kalendar } }); await soon();
-}
-export function unlinkGoogle() { localStorage.removeItem(keep('google')); saveSettings({ gcal: null }); setCal({ written: 0, skipped: 0, error: '' }); }
+export async function unlinkGoogle() { await server({ typ: 'odpojit' }); localStorage.removeItem(keep('google')); saveSettings({ gcal: null }); setCal({ written: 0, skipped: 0, error: '' }); }
 async function toGoogle() {
-  const s = get().settings, all = wantsCalendar(), want = all.filter((t) => !s.calWeb?.includes(t.id)), ids = new Set(want.map((t) => t.id)), saved: Record<string, string> = JSON.parse(localStorage.getItem(keep('google')) ?? '{}');
-  setCal({ skipped: all.filter((t) => !t.done_at && s.calWeb?.includes(t.id)).length, written: Object.keys(saved).length }); if (!get().online && get().user?.id !== 'mistni') return; // nejdřív sladit úkoly, pak zapisovat
-  const store = () => localStorage.setItem(keep('google'), JSON.stringify(saved)); let error = '';
+  const s = get().settings, all = wantsCalendar(), want = all.filter((t) => !s.calWeb?.includes(t.id)), ids = new Set(want.map((t) => t.id)), saved: Record<string, string> = JSON.parse(localStorage.getItem(keep('google')) ?? '{}'), sum = (t: Task) => [t.title, t.note, t.due_date, t.due_time].join('|');
+  setCal({ skipped: all.filter((t) => !t.done_at && s.calWeb?.includes(t.id)).length, written: Object.keys(saved).length }); if (!get().online) return;
+  // Server čte úkoly z databáze, proto jen ty, které už tam jsou.
+  const fresh = want.filter((t) => saved[t.id] !== sum(t) && !(t.done_at && !saved[t.id])), todo = [...fresh.map((t) => t.id), ...Object.keys(saved).filter((id) => !ids.has(id))].filter((id) => !get().dirty[id]); let error = '';
   try {
-    for (const t of want) {
-      const sum = [t.title, t.note, t.due_date, t.due_time].join('|'); if (saved[t.id] === sum || (t.done_at && !saved[t.id])) continue; const at = dueAt(t)?.getTime();
-      await google({ typ: 'zapsat', id: t.id, nazev: t.title, popis: t.note, den: t.due_date, od: at ?? null, az: at ? at + 30 * 6e4 : null, zmena: Date.parse(t.updated_at) }); saved[t.id] = sum; store();
-    }
-    for (const id of Object.keys(saved)) if (!ids.has(id)) { await google({ typ: 'smazat', id }); delete saved[id]; store(); }
-  } catch (e) { error = (e as Error).message; }
-  if (ANDROID) { const old = readSaved(); if (Object.keys(old).length && !error) { for (const k of Object.keys(old)) try { await native.removeEvent({ id: old[k].event }); } catch { /* už tam není */ } localStorage.setItem(keep('kalendar'), '{}'); } } // ať to tam není dvakrát
+    for (let i = 0; i < todo.length; i += 20) { const part = todo.slice(i, i + 20), was = new Map(part.map((id) => [id, ids.has(id) ? sum(get().tasks[id]) : null])); await server({ typ: 'zapsat', ids: part, zona: Intl.DateTimeFormat().resolvedOptions().timeZone }); was.forEach((v, id) => { if (v === null) delete saved[id]; else saved[id] = v; }); localStorage.setItem(keep('google'), JSON.stringify(saved)); }
+  } catch (e) { error = (e as Error).message; if (/přestalo platit|není propojený/.test(error)) { saveSettings({ gcal: null }); } }
+  if (ANDROID && !error) { const old = readSaved(); if (Object.keys(old).length) { for (const k of Object.keys(old)) try { await native.removeEvent({ id: old[k].event }); } catch { /* už tam není */ } localStorage.setItem(keep('kalendar'), '{}'); } } // ať to tam není dvakrát
   setCal({ written: Object.keys(saved).length, error });
 }
 async function calendar() {
-  const s = get().settings; if (s.gcal?.url) return toGoogle(); if (!ANDROID || s.calendar === 'web') return;
+  const s = get().settings; if (s.gcal?.linked) return toGoogle(); if (!ANDROID || s.calendar === 'web') return;
   if (!s.calendar && get().online) saveSettings({ calendar: 'phone' }); // ať to počítač přestane dělat taky
   const all = wantsCalendar(), want = all.filter((t) => !s.calWeb?.includes(t.id)), ids = new Set(want.map((t) => t.id)), saved = readSaved(), ask = want.length > 0 && !askedCal; if (ask) askedCal = true;
   setCal({ skipped: all.filter((t) => !t.done_at && s.calWeb?.includes(t.id)).length }); if (!(await look(ask))) return;
@@ -216,11 +211,11 @@ let timer: ReturnType<typeof setTimeout> | undefined, chain = Promise.resolve();
 export function refreshDevice() {
   clearTimeout(timer); timer = setTimeout(() => {
     if (window.ukolix) window.ukolix.badge(unfinished().length);
-    if (!ANDROID && get().user && get().settings.gcal?.url && !location.hash.startsWith('#rychle')) soon();
+    if (!ANDROID && get().user && get().settings.gcal?.linked && !location.hash.startsWith('#rychle')) soon();
     if (ANDROID && get().user) chain = chain.then(async () => { for (const f of [androidAlarms, widget, calendar]) try { await f(); } catch (e) { console.warn(e); } });
   }, 700);
 }
 export function startDevice() {
-  if (DESKTOP) whenCalendar((t) => { if (!get().settings.gcal?.url && get().settings.calendar !== 'phone') openCalendar(t); });
+  if (DESKTOP) whenCalendar((t) => { if (!get().settings.gcal?.linked && get().settings.calendar !== 'phone') openCalendar(t); });
   if (DESKTOP && !location.hash.startsWith('#rychle')) setInterval(desktopAlarms, 15_000); refreshDevice(); }
 export { currentNote };

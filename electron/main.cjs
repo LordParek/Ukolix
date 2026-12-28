@@ -12,7 +12,7 @@ app.setAppUserModelId('cz.ukolix.app');
 app.on('second-instance', () => show());
 
 const options = (extra) => ({ icon: ICON, backgroundColor: '#F3F6F7', autoHideMenuBar: true, show: false, ...extra, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, additionalArguments: ['--zkratka=' + shortcut, '--verze=' + app.getVersion()] } });
-function guard(w) { w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; }); w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://ukolix/')) e.preventDefault(); }); }
+function guard(w) { w.webContents.setWindowOpenHandler(({ url }) => { if (/^(https|webcal):\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; }); w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://ukolix/')) { e.preventDefault(); if (/^webcal:\/\//.test(url)) shell.openExternal(url); } }); }
 function main(hidden) {
   win = new BrowserWindow(options({ width: 1280, height: 860, minWidth: 380, minHeight: 560, title: 'Úkolix' })); guard(win);
   win.loadURL('app://ukolix/index.html'); if (!hidden) win.once('ready-to-show', () => win.show());

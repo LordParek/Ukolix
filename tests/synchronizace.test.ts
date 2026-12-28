@@ -21,7 +21,7 @@ async function device(uid: string) {
   const store = await import('../src/core/store'), sync = await import('../src/core/sync'); store.open({ id: uid, email: '' }); return { ...store, ...sync, titles: () => store.active().map((t) => t.title).sort() };
 }
 beforeAll(async () => {
-  pg = new PGlite(); await pg.exec(`create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key);
+  pg = new PGlite(); await pg.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$; grant usage on schema auth, public to authenticated; insert into auth.users values ('${A}'), ('${B}');`);
   await pg.exec(readFileSync('supabase/schema.sql', 'utf8'));
 });

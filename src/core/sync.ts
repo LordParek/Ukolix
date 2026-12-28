@@ -1,4 +1,4 @@
-import { DESKTOP, transcribeHere, type Heard } from './device';
+import { DESKTOP, transcribeHere, useServer, type Heard } from './device';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { CLOUD, SUPABASE_KEY, SUPABASE_URL } from '../config';
 import { addGroup, commitAdds, get, groupsOf, numbered, open, say, set, whenChanged } from './store';
@@ -118,3 +118,9 @@ export async function toText(h: Heard, ctx: unknown, seen?: (text: string) => bo
 }
 /** Probudí server, zatímco člověk teprve mluví. */
 export function wake() { if (db && navigator.onLine) fetch(`${SUPABASE_URL}/functions/v1/porozumet`, { method: 'OPTIONS' }).catch(() => {}); }
+
+useServer(async (body) => {
+  if (!db) throw new Error('Ve zkušební verzi propojení nejde.'); if (!navigator.onLine) throw new Error('Teď nejde internet, zapíše se to později.');
+  const { data, error } = await db.functions.invoke('kalendar', { body }); if (!error) return data;
+  let m = ''; try { m = (await (error as any).context.json()).error; } catch { /* nic */ } throw new Error(m || 'Server kalendáře neodpovídá, zkusím to později.');
+});

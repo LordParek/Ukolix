@@ -32,3 +32,8 @@ Až si oba založíte účet v aplikaci, vypněte v Supabase **Allow new users t
 
 ## Pro vývoj
 `npm ci`, `npm test`, `npm run build`, `node tests/ui.mjs`. Je potřeba Node 24.
+
+## Server a kalendáře
+Server se nasazuje sám při každé změně, když jsou v GitHubu (Settings > Secrets and variables > Actions) tyhle tajné údaje:
+- `SUPABASE_ACCESS_TOKEN`: supabase.com/dashboard/account/tokens
+- `GOOGLE_CLIENT_ID` a `GOOGLE_CLIENT_SECRET`: Google Cloud, klient OAuth typu Webová aplikace. Adresa pro přesměrování: `https://iqffewaohetyunftlvcx.supabase.co/functions/v1/kalendar`. Rozsah: `calendar.app.created`. Zapnout Google Calendar API a aplikaci přepnout do produkce, jinak přihlášení po týdnu vyprší.

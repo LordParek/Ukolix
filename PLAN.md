@@ -6,3 +6,10 @@ Odsouhlasené, začne se, až bude na počítači i v mobilu verze 1.0.12 s aktu
 2. Tlačítko „Za hodinu“ v upozornění (Hotovo a Na zítra na Androidu už jsou, na Windows zatím žádná).
 
 Jen nápady, bez rozhodnutí: připomínka podle místa, fotka k úkolu.
+
+# Před vydáním do světa (zatím jen seznam)
+- Google: ověření aplikace (nad 100 lidí), k němu vlastní web a zásady ochrany osobních údajů.
+- iPhone: vlastní aplikace, placený vývojářský účet Apple. Zápis rovnou do iCloudu, bez zpoždění odběru.
+- Android: Obchod Play. Tam se nesmí používat vlastní aktualizace ze stránky (oprávnění REQUEST_INSTALL_PACKAGES).
+- Windows: podpis aplikace, aby zmizelo modré varování.
+- Účty: potvrzování e-mailem, zapomenuté heslo, smazání účtu v aplikaci. Bezplatné limity Supabase a Cloudflare.
