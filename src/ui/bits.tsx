@@ -14,7 +14,7 @@ export type Go = (to: string | null) => void;
 export function Grow({ min = 0, style, ...p }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { min?: number }) {
   const r = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => { const e = r.current, fit = () => { if (!e) return; e.style.height = 'auto'; e.style.height = Math.max(min, e.scrollHeight + e.offsetHeight - e.clientHeight) + 'px'; }; fit(); addEventListener('resize', fit); return () => removeEventListener('resize', fit); }, [p.value, min]);
-  return <textarea ref={r} rows={1} {...p} style={{ ...style, resize: 'none', overflow: 'hidden' }} />;
+  return <textarea ref={r} rows={1} {...p} style={{ ...style, resize: 'none', overflow: 'hidden', flexShrink: 0 }} />;
 }
 /** Telefon z názvu nebo popisu. V mobilu se ťuknutím volá, na počítači se číslo zkopíruje. */
 export function Phones({ text }: { text: string }) {
