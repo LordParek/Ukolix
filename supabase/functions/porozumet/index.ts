@@ -29,9 +29,21 @@ const action = {
   },
 } as Record<string, unknown>;
 action.required = Object.keys(action.properties as object);
-/** Cloudflare: nevyužitá pole se vynechají. Kratší odpověď je hlavní zrychlení, prázdná místa doplní blank(). */
-const lean = { type: "object", required: ["actions"], properties: { actions: { type: "array", items: { type: "object", additionalProperties: false, required: ["type"], properties: Object.fromEntries(Object.entries(action.properties as Record<string, any>).map(([k, v]) => [k, { ...v, type: Array.isArray(v.type) ? v.type[0] : v.type }])) } } } };
-const blank = (a: object) => ({ ...Object.fromEntries((action.required as string[]).map((k) => [k, k === "clear_date" ? false : null])), ...a });
+/** Cloudflare píše jen použitá pole (kratší odpověď je hlavní zrychlení) a tvar hlídá server: neznámé a nesmyslné hodnoty zahodí, prázdná místa doplní. */
+function blank(a: Record<string, any>) {
+  const out: Record<string, any> = {}, props = action.properties as Record<string, any>;
+  for (const [k, def] of Object.entries(props)) {
+    const want = Array.isArray(def.type) ? def.type[0] : def.type; let v = a?.[k];
+    if (want === "integer" && typeof v === "string" && /^-?\d+$/.test(v)) v = +v;
+    const fits = want === "integer" ? Number.isInteger(v) : want === "array" ? Array.isArray(v) && v.length > 0 : want === "boolean" ? typeof v === "boolean" : typeof v === "string" && v.trim() !== "";
+    out[k] = fits ? v : k === "clear_date" ? false : null;
+  }
+  if (!props.type.enum.includes(out.type)) throw new Error("neznámá akce");
+  if (out.date && !/^\d{4}-\d\d-\d\d$/.test(out.date)) out.date = null; if (out.time) { const m = out.time.match(/^(\d{1,2}):(\d\d)/); out.time = m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : null; }
+  if (out.priority && !(out.priority >= 1 && out.priority <= 3)) out.priority = null; if (out.type === "add" && out.repeat === "none") out.repeat = null; if (out.type !== "ask") out.question = null;
+  if (out.repeat && !["daily", "weekly", "monthly", "yearly", "none"].includes(out.repeat)) out.repeat = null; if (out.repeat_days) out.repeat_days = out.repeat_days.map(Number).filter((n: number) => n >= 0 && n < 7); if (out.checklist) out.checklist = out.checklist.map((c: unknown) => typeof c === "string" ? c : String((c as any)?.title ?? (c as any)?.text ?? "")).filter(Boolean);
+  return out;
+}
 const schema = { type: "object", additionalProperties: false, required: ["actions"], properties: { actions: { type: "array", items: action } } };
 
 const rules = `Jsi modul aplikace na úkoly Úkolix. Člověk mluví volně, jak ho to napadne. Pochop, co chce, a převeď to na seznam akcí. Odpověz jedním objektem JSON {"actions":[…]}. Každá akce má type a jen ta pole, která se opravdu použijí.
@@ -45,7 +57,7 @@ POLE
 - title: krátký název, obvykle 1 až 6 slov, velké písmeno na začátku, správná čeština. Činnost v infinitivu ("Zavolat mámě"), událost v prvním pádě ("Schůzka", "Kolaudace"). Bez termínu, skupiny, priority a podrobností. Když řekne "název bude X", je to X. Zkontroluj každé slovo: když neexistuje nebo nedává smysl, nahraď ho podobně znějícím, které smysl dává ("kloutaci" je Kolaudace, "ukldit" je Uklidit).
 - note: popis. Patří sem vše užitečné, co není v ostatních polích: s kým, proč, telefon, adresa, co vzít s sebou. Piš stručně a věcně, čísla přesně tak, jak zazněla, a telefon řečený slovy zapiš číslicemi. Nic si nevymýšlej. Když takový údaj není, null.
 - checklist: jen když vyjmenuje víc kroků nebo položek seznamu a chce je odškrtávat.
-- date RRRR-MM-DD, time HH:MM. Datum nikdy nepočítej, najdi ho v kalendar (den v týdnu je první takový v seznamu po dnešku, "příští středa" je ta s popisem příští týden, "za týden" je stejný den příští týden). "Do konce měsíce" je jeho poslední den. "Za dvě hodiny", "za 20 minut" přičti k cas, datum je dnes. U rozmezí "od osmi do deseti" je time začátek a konec patří do note. "Do pátku" i "nejpozději v pátek" je datum toho pátku. "V pět" bez upřesnění je 17:00, hodiny 7 až 12 jsou dopoledne, "ráno" 08:00, "odpoledne" 15:00, "večer" 19:00, "v půl osmé" ráno 07:30. Bez zmínky o čase time vynech, bez zmínky o dni vynech date. Den, který patří k něčemu jinému (kdy má někdo narozeniny, kdy něco skončí), není termín úkolu, patří do note.
+- date RRRR-MM-DD, time HH:MM. Datum nikdy nepočítej, najdi ho v kalendar (den v týdnu je první takový v seznamu po dnešku, "příští středa" je ta s popisem příští týden, "za týden" je stejný den příští týden). "Do konce ledna" je termín, poslední den ledna, taky je v kalendar. "Za dvě hodiny", "za 20 minut" přičti k cas, datum je dnes. U rozmezí "od osmi do deseti" je time začátek a konec patří do note. "Do pátku" i "nejpozději v pátek" je datum toho pátku. "V pět" bez upřesnění je 17:00, hodiny 7 až 12 jsou dopoledne, "ráno" 08:00, "odpoledne" 15:00, "večer" 19:00, "v půl osmé" ráno 07:30. Bez zmínky o čase time vynech, bez zmínky o dni vynech date. Den, který patří k něčemu jinému (kdy má někdo narozeniny, kdy něco skončí), není termín úkolu, patří do note.
 - priority: 1 nízká, 2 střední, 3 vysoká. "Důležité", "spěchá", "hoří" je 3. Jinak null.
 - remind: počet minut předem (hodinu předem 60, den předem 1440), 0 v čas úkolu, -1 bez upozornění. "Připomeň mi to" bez údaje je null.
 - group: přesně jeden z uvedených názvů, jinak null. Lidé ho skloňují ("do poštovní", "v práci").
@@ -62,7 +74,7 @@ TYPY AKCÍ
 - unknown: nejde poznat vůbec nic.
 
 ZVLÁŠTNÍ PŘÍPADY
-- pending: úkoly, které člověk právě diktuje a ještě je neuložil. Věta je mění nebo doplňuje. Vrať je všechny znovu jako add, změněné pole přepiš a ostatní opiš beze změny. Který chce zrušit, ten nevracej. Nebo yes, no.
+- pending: úkoly, které člověk právě diktuje a ještě je neuložil. Věta je mění nebo doplňuje. Vrať je všechny znovu jako add, změněné pole přepiš a ostatní opiš beze změny. Který chce zrušit, ten prostě nevracej, ostatní ano. Nebo yes, no.
 - current: číslo úkolu, o kterém se mluví ve večerním úklidu. Použij ho a done, update, delete nebo keep.
 - priklady: věty, u kterých člověk výsledek sám opravil, a jak to chtěl mít. Když je nová věta o stejné věci, drž se stejného názvu a skupiny. Když je o něčem jiném, priklady ignoruj a nic z nich neopisuj.
 - sdileno: zpráva od někoho jiného (SMS, e-mail). Vrať jen add, obvykle jednu: co má člověk udělat. Do note jen kódy, adresy a otevírací dobu.
@@ -85,12 +97,16 @@ PŘÍKLADY (dnes je pondělí 2026-03-02, cas 10:00, skupiny Firma a Zahrada, uk
 {"actions":[{"type":"add","title":"Trénink","date":"2026-03-02","time":"19:00","repeat":"weekly","repeat_days":[0,2]}]}
 "To kolo až pozítří a ten plot už mám natřenej"
 {"actions":[{"type":"update","task":1,"date":"2026-03-04"},{"type":"done","task":2}]}
+"V sobotu od devíti do jedné mám hlídat synovce, do konce března podat daně"
+{"actions":[{"type":"add","title":"Hlídat synovce","note":"Od 9 do 13 hodin","date":"2026-03-07","time":"09:00"},{"type":"add","title":"Podat daně","date":"2026-03-31"}]}
 "K tomu kolu si ještě připiš, že brzdí jen přední"
 {"actions":[{"type":"update","task":1,"note":"Brzdí jen přední"}]}
 "Vymaž tu revizi komína"
 {"actions":[{"type":"ask","question":"Revizi komína tu nevidím. Myslíte Servis kola, nebo Natřít plot?"}]}
 pending [{"type":"add","title":"Umýt okna","date":"2026-03-03","time":"09:00"}], "ne, až ve čtvrtek a do popisu, že hadry jsou ve sklepě" (add, nikdy update)
-{"actions":[{"type":"add","title":"Umýt okna","note":"Hadry jsou ve sklepě","date":"2026-03-05","time":"09:00"}]}`;
+{"actions":[{"type":"add","title":"Umýt okna","note":"Hadry jsou ve sklepě","date":"2026-03-05","time":"09:00"}]}
+pending [{"type":"add","title":"Vyluxovat","date":"2026-03-02"},{"type":"add","title":"Vyprat závěsy","date":"2026-03-02","time":"18:00"}], "to luxování nech být a ty závěsy zítra"
+{"actions":[{"type":"add","title":"Vyprat závěsy","date":"2026-03-03","time":"18:00"}]}`;
 
 async function one({ url, key, model, strict }: typeof models[number], user: string): Promise<unknown[]> {
   const t = Date.now();
@@ -102,7 +118,7 @@ async function one({ url, key, model, strict }: typeof models[number], user: str
       model, temperature: 0, ...(strict ? { max_completion_tokens: 2000 } : { max_tokens: 2000 }),
       ...(model.includes("openai/") ? { reasoning_effort: "low" } : /gemma-4|glm|qwen3/.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       messages: [{ role: "system", content: strict ? rules : `${rules}\n\nOdpověz jen tím objektem JSON, bez dalšího textu.` }, { role: "user", content: user }],
-      response_format: { type: "json_schema", json_schema: strict ? { name: "akce", strict: true, schema } : { name: "akce", schema: lean } },
+      ...(strict ? { response_format: { type: "json_schema", json_schema: { name: "akce", strict: true, schema } } } : {}),
     }),
   });
   const body = await r.text();
@@ -117,6 +133,8 @@ const DNY = ["neděle", "pondělí", "úterý", "středa", "čtvrtek", "pátek",
 function question(text: string, ctx: Record<string, unknown>, alt = ""): string {
   const { dnes, cas, ukoly, pending, ...rest } = ctx, start = /^\d{4}-\d\d-\d\d$/.test(String(dnes)) ? String(dnes) : new Date().toISOString().slice(0, 10);
   const kalendar = Array.from({ length: 15 }, (_, i) => { const d = new Date(`${start}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + i); return `${i === 0 ? "dnes " : i === 1 ? "zítra " : i === 2 ? "pozítří " : i > 7 ? "příští týden " : ""}${DNY[d.getUTCDay()]} ${d.toISOString().slice(0, 10)}`; });
+  const M = ["ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září", "října", "listopadu", "prosince"], now = new Date(`${start}T12:00:00Z`);
+  for (let i = 0; i < 4; i++) { const e = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i + 1, 0, 12)); kalendar.push(`konec ${M[e.getUTCMonth()]} ${e.toISOString().slice(0, 10)}`); }
   const mid = Array.isArray(pending) && pending.length ? { pending: pending.map((p) => Object.fromEntries(Object.entries(p as object).filter(([, v]) => v !== null && v !== undefined && v !== false))) } : { ukoly };
   return JSON.stringify({ kalendar, cas, ...rest, ...mid, veta: text, ...(alt && alt !== text ? { veta_2: alt } : {}) });
 }
@@ -126,6 +144,7 @@ const DAY = [/\bpondel/, /\buter/, /\bstred[auy]\b/, /\bctvrt(ek|ku)\b/, /\bpat(
 /** Zazní v řeči jediný den v týdnu a nic jiného o datu? Pak platí nejbližší takový den, i kdyby se model spletl. */
 function onlyDay(text: string, today: string): string | null {
   const t = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), said = DAY.map((r, i) => (r.test(t) ? i : -1)).filter((i) => i >= 0);
+  if (said.length === 1 && /\bpristi\b/.test(t) && !/dalsi|\bza\b|dnes|zitra|zejtra|pozitri|\bne\b|kazd|\d+\s*\./.test(t)) { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + 7 + said[0]); return d.toISOString().slice(0, 10); } // „příští středa“ je ta v příštím týdnu
   if (said.length !== 1 || /pristi|dalsi|\bza\b|tyden|tydn|dnes|zitra|zejtra|pozitri|\bne\b|kazd|\d+\s*\./.test(t)) return null;
   const d = new Date(`${today}T12:00:00Z`); do d.setUTCDate(d.getUTCDate() + 1); while ((d.getUTCDay() + 6) % 7 !== said[0]); return d.toISOString().slice(0, 10);
 }
