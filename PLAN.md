@@ -1,3 +1,8 @@
+# Připravené pro příští verzi (větev priste, nevydáno)
+- Aktualizace v mobilu: stáhne se předem v aplikaci a otevře se běžné instalační okno. Tlačítko „V prohlížeči“ zrušené. Vyzkoušeno na emulátoru i bez povolení instalace a po zrušení.
+- Co je nového: src/novinky.json, nový záznam (s vlastním id) přidat nahoru při každé verzi. Ukáže se jen to, co člověk ještě nemá.
+- Widget ukazuje skupinu v její barvě.
+
 # Vydáno 28. 12. 2026
 Další úpravy se zase sbírají ve větvi priste a vydají se najednou, až to uživatel řekne.
 - Popis v náhledu při diktování (jeden i víc úkolů), dlouhý přepis se zmenší.
