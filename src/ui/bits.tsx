@@ -16,7 +16,7 @@ export function Grow({ min = 0, style, ...p }: React.TextareaHTMLAttributes<HTML
   useLayoutEffect(() => { const e = r.current, fit = () => { if (!e) return; e.style.height = 'auto'; e.style.height = Math.max(min, e.scrollHeight + e.offsetHeight - e.clientHeight) + 'px'; }; fit(); addEventListener('resize', fit); return () => removeEventListener('resize', fit); }, [p.value, min]);
   return <textarea ref={r} rows={1} {...p} style={{ ...style, resize: 'none', overflow: 'hidden', flexShrink: 0 }} />;
 }
-/** Telefon z názvu nebo popisu. V mobilu se ťuknutím volá, na počítači se číslo zkopíruje. */
+/** Telefon z názvu nebo popisu. V mobilu ťuknutí otevře vytáčení s vyplněným číslem, na počítači se číslo zkopíruje. */
 export function Phones({ text }: { text: string }) {
   return <>{phones(text).map((p) => <div className="line" key={p.dial}><span className="mut">Telefon</span>{DESKTOP ? <button className="call" aria-label={`Zkopírovat ${p.show}`} onClick={() => { navigator.clipboard.writeText(p.dial).then(() => say('Číslo je zkopírované.')); }}><Icon n="phone" s={18} />{p.show}</button>
     : <a className="call" href={`tel:${p.dial}`} aria-label={`Zavolat ${p.show}`} onClick={(e) => { if (ANDROID) { e.preventDefault(); native.callNumber({ number: p.dial }).catch((x) => say(x.message)); } }}><Icon n="phone" s={18} />{p.show}</a>}</div>)}</>;

@@ -7,7 +7,7 @@ Vydává se najednou, až to uživatel řekne: sloučit do main a ručně spusti
 - Připomínka úkolů bez termínu: v Nastavení denně, týdně nebo měsíčně, den a hodina (výchozí neděle 18:00), procházení i hlasem.
 - V upozornění na Androidu tlačítko Za hodinu.
 - Porozumění: nové pokyny a příklady, kratší odpovědi, na počítači se přemýšlí souběžně s druhým přepisem, učení z ručních oprav.
-- V úkolu je vidět celý popis. Telefon z popisu se ukáže ve vlastním řádku a v mobilu se ťuknutím volá.
+- V úkolu je vidět celý popis. Telefon z popisu se ukáže ve vlastním řádku a v mobilu ťuknutí otevře vytáčení s vyplněným číslem. Uživatel nechce, aby se volalo rovnou.
 - V úkolu zelené Uložit a výrazné modré Dokončeno místo Hotovo.
 
 # Co přidat příště
