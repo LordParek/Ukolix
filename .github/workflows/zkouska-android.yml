@@ -1,0 +1,34 @@
+name: Zkouška na Androidu
+on: { push: { branches: [zkouska-android] } }
+permissions: { contents: read }
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npm run android
+        env: { VITE_LOCAL: 1 }
+      - name: Sestavit starou verzi se stejným podpisem
+        run: |
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/u.jks"; export KEYSTORE_FILE="$RUNNER_TEMP/u.jks" VERSION_CODE=1
+          cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon -q && cp app/build/outputs/apk/release/app-release.apk ../stara.apk; rm "$RUNNER_TEMP/u.jks"
+        env: { KEYSTORE: "${{ secrets.ANDROID_KEYSTORE }}", KEYSTORE_PASSWORD: "${{ secrets.ANDROID_PASSWORD }}" }
+      - name: Emulátor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          IMG="system-images;android-35;google_apis;x86_64"; yes | sdkmanager --licenses >/dev/null || true; sdkmanager emulator "$IMG" >/dev/null
+          echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force
+          (emulator -avd t -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 >emu.log 2>&1 &)
+          timeout 400 adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done; sleep 15
+          bash zkouska-android.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: snimky, path: snimky }
