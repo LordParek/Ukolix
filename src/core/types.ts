@@ -16,6 +16,8 @@ export interface Settings {
   calendar?: 'phone' | 'web'; calWeb?: string[];
   /** Slova, která přepis řeči plete: jména, názvy, odborné výrazy. */
   words?: string[];
+  /** Propojení s Google kalendářem přes skript v účtu Google. Bez url ještě není hotové. */
+  gcal?: { key: string; url?: string; name?: string } | null;
 }
 /** Co má aplikace udělat. Stejný tvar vrací umělá inteligence i rozbor přímo v zařízení. */
 export interface Action {

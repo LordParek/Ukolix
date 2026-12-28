@@ -30,7 +30,7 @@ button,input,textarea,select{font:inherit;color:inherit}button{border:0;backgrou
 .bars{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;align-items:end;text-align:center;font-size:13px;max-width:420px;margin-top:10px}.bars i{display:block;border-radius:6px;background:var(--acc);opacity:.45;margin:3px 0}.bars .now i{opacity:1}
 .hear{background:#0F4A41;color:#fff;border-radius:22px;padding:20px 22px}.hear .say{font-size:25px;line-height:33px;font-weight:600;min-height:66px;overflow-wrap:anywhere}.wave{height:48px;display:flex;align-items:center;gap:5px}.wave i{width:5px;border-radius:3px;background:#8FD6C6;height:6px;transition:height .08s}.hear .link{color:#fff}
 .sheet.voice{display:flex;flex-direction:column;gap:16px}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.log{max-width:420px;margin:auto;padding:32px 20px}.empty{padding:36px 12px;text-align:center;color:var(--mut)}
-@media(max-width:899px){.veil{padding:0;background:var(--bg)}.veil>.sheet,.veil.mid>.sheet{width:100%;height:100%;border-radius:0;padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom))}.veil.mid{padding:0}}
+@media(max-width:899px){.veil{padding:env(safe-area-inset-top) 0 0;background:var(--bg)}.veil>.sheet,.veil.mid>.sheet{width:100%;height:100%;border-radius:0;padding:20px 20px calc(20px + env(safe-area-inset-bottom))}.veil.mid{padding:env(safe-area-inset-top) 0 0}}
 @media(prefers-reduced-motion:no-preference){.sheet{animation:up .16s ease-out}@keyframes up{from{opacity:0;transform:translateY(10px)}}}
 .comp{min-width:0}.pc .comp{flex:1 1 220px}.pc .comp .in{width:100%}.btn.out{display:flex;align-items:center;justify-content:center}.veil .h1{overflow-wrap:anywhere}
 .pc>.toast{position:sticky;top:12px;z-index:4}

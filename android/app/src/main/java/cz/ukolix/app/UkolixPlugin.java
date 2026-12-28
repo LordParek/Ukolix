@@ -14,6 +14,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -248,6 +249,65 @@ public class UkolixPlugin extends Plugin {
     }
 
     // ---- kalendář v telefonu (synchronizuje se do Googlu sám)
+    /** Kalendáře, do kterých jde zapisovat. S ask=true si nejdřív řekne o povolení. */
+    @PluginMethod
+    public void calendars(PluginCall call) {
+        if (getPermissionState("calendar") != PermissionState.GRANTED && Boolean.TRUE.equals(call.getBoolean("ask", false))) {
+            requestPermissionForAlias("calendar", call, "calendarsResult");
+            return;
+        }
+        calendarsResult(call);
+    }
+
+    @PermissionCallback
+    private void calendarsResult(PluginCall call) {
+        boolean granted = getPermissionState("calendar") == PermissionState.GRANTED;
+        JSObject o = new JSObject();
+        o.put("granted", granted);
+        JSArray list = new JSArray();
+        if (granted) {
+            String[] want = { "_id", CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.Calendars.IS_PRIMARY, CalendarContract.Calendars.SYNC_EVENTS };
+            String where = CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL + ">=" + CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR;
+            try (Cursor c = getContext().getContentResolver().query(CalendarContract.Calendars.CONTENT_URI, want, where, null, "_id")) {
+                while (c != null && c.moveToNext()) {
+                    JSObject k = new JSObject();
+                    k.put("id", c.getString(0));
+                    k.put("name", c.getString(1));
+                    k.put("account", c.getString(2));
+                    k.put("google", "com.google".equals(c.getString(3)));
+                    k.put("primary", c.getInt(4) == 1);
+                    k.put("synced", c.getInt(5) == 1);
+                    list.put(k);
+                }
+            } catch (Exception e) {
+                call.reject("Kalendáře v telefonu nejdou přečíst.", e);
+                return;
+            }
+        }
+        o.put("list", list);
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        getActivity().startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getContext().getPackageName())));
+        call.resolve();
+    }
+
+    /** Požádá telefon, ať nový záznam pošle do Googlu hned. */
+    private void push(ContentResolver r, long calendar) {
+        String[] want = { CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE };
+        try (Cursor c = r.query(ContentUris.withAppendedId(CalendarContract.Calendars.CONTENT_URI, calendar), want, null, null, null)) {
+            if (c == null || !c.moveToFirst() || !"com.google".equals(c.getString(1))) return;
+            Bundle b = new Bundle();
+            b.putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true);
+            b.putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true);
+            ContentResolver.requestSync(new android.accounts.Account(c.getString(0), c.getString(1)), CalendarContract.AUTHORITY, b);
+        } catch (Exception ignored) {
+            // telefon to pošle sám později
+        }
+    }
+
     @PluginMethod
     public void saveEvent(PluginCall call) {
         if (getPermissionState("calendar") != PermissionState.GRANTED) {
@@ -276,7 +336,8 @@ public class UkolixPlugin extends Plugin {
             v.put(CalendarContract.Events.EVENT_TIMEZONE, allDay ? "UTC" : TimeZone.getDefault().getID());
             String id = call.getString("id", null);
             if (id == null || r.update(event(id), v, null, null) == 0) {
-                long calendar = findCalendar(r);
+                String chosen = call.getString("calendar", null);
+                long calendar = chosen == null ? findCalendar(r) : Long.parseLong(chosen);
                 if (calendar < 0) {
                     call.reject("V telefonu není kalendář, do kterého by šlo zapisovat.");
                     return;
@@ -288,6 +349,7 @@ public class UkolixPlugin extends Plugin {
                     return;
                 }
                 id = made.getLastPathSegment();
+                push(r, calendar);
             }
             JSObject o = new JSObject();
             o.put("id", id);

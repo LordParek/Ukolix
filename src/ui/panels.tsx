@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ANDROID, DESKTOP, openCalendar } from '../core/device';
+import { script } from '../core/gscript';
+import { ANDROID, connectCalendar, DESKTOP, googleKey, linkGoogle, native, soon, unlinkGoogle, openCalendar, pickCalendar, useCalendar, writeSkipped } from '../core/device';
 import { norm } from '../core/parse';
 import { addDays, DAYS, iso, remindLabel, repeatLabel, SHORT, tasksWord, weekday, whenLabel } from '../core/dates';
 import { addGroup, active, alive, change, doneThisWeek, editGroup, get, groupName, groupsOf, isShared, learn, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
@@ -34,7 +35,7 @@ export function Detail({ id, close }: { id: string; close: () => void }) {
       </div>
       <label className="line"><span className="mut">Upozornění</span>{t.due_time ? <select value={String(t.remind)} onChange={(e) => up({ remind: num(e.target.value) })}>{opt(REMIND, t.remind)}</select> : <b>{t.due_date ? 'žádné, chybí čas' : 'žádné'}</b>}</label>
       <div className="line"><span className="mut">{t.due_date ? 'Přidat do kalendáře' : 'Do kalendáře jen s termínem'}</span><Switch label="Přidat do kalendáře" on={t.calendar} off={!t.due_date} set={(v) => { save(); up({ calendar: v }); }} /></div>
-      {t.calendar && t.due_date && !ANDROID && s.settings.calendar !== 'phone' && <button className="link" onClick={() => openCalendar({ ...t, title: title.trim() || t.title, note })}>Otevřít v Google kalendáři</button>}
+      {t.calendar && t.due_date && !ANDROID && s.settings.calendar !== 'phone' && !s.settings.gcal?.url && <button className="link" onClick={() => openCalendar({ ...t, title: title.trim() || t.title, note })}>Otevřít v Google kalendáři</button>}
       <div className="line"><span className="mut">Opakovaný úkol</span><Switch label="Opakovaný úkol" on={!!r} set={(v) => freq(v ? 'weekly' : '')} /></div>
       {r && <div className="stack" style={{ gap: 10, paddingBottom: 14 }}><Seg small label="Jak často" v={r.freq} set={(f) => freq(f)} opts={[['daily', 'Denně'], ['weekly', 'Týdně'], ['monthly', 'Měsíčně'], ['yearly', 'Ročně']]} />
         {r.freq === 'weekly' && <div className="days" role="group" aria-label="Dny v týdnu">{SHORT.map((n, i) => <button key={n} aria-label={DAYS[i]} aria-pressed={!!r.days?.includes(i)} onClick={() => { const d = r.days?.includes(i) ? r.days.filter((x) => x !== i) : [...(r.days ?? []), i].sort(); if (d.length) up({ repeat: { ...r, days: d } }); }}>{n}</button>)}</div>}
@@ -74,6 +75,44 @@ function SpeechPack() {
   const [n, setN] = useState<number | null>(null), [msg, setMsg] = useState(''); useEffect(() => window.ukolix!.onProgress((x) => setN(x)), []);
   return <><p className="mut small" style={{ marginTop: 6 }}>Řeč se přepisuje přímo v počítači. Čeština se jednou stáhne, má asi 670 MB. Model NVIDIA Parakeet, licence CC BY 4.0.</p><button className="link" onClick={async () => { setMsg('Připravuji'); const r = await window.ukolix!.transcribe(null); setMsg(r.error ?? 'Čeština je připravená.'); setN(null); }}>{n !== null && n < 1 ? `Stahuji ${Math.round(n * 100)} %` : msg || 'Připravit češtinu'}</button></>;
 }
+/** Propojení s účtem Google. Platí pro všechna zařízení, dělá se jednou a nejlíp na počítači. */
+function GoogleSteps({ done }: { done: () => void }) {
+  const [copied, setCopied] = useState(''), [url, setUrl] = useState(''), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), text = useMemo(() => script(googleKey()), []);
+  return <div className="stack" style={{ gap: 12 }}>
+    {ANDROID && <p className="small">Pohodlnější je to na počítači. V mobilu se propojení objeví samo.</p>}
+    <ol className="small" style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 10 }}>
+      <li>Zkopírujte skript. <button className="link" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopied('Zkopírováno'); } catch { setCopied('Označte text níže a zkopírujte ho'); } }}>{copied || 'Zkopírovat skript'}</button></li>
+      <li><a className="link" style={{ display: 'inline' }} href="https://script.google.com/home/projects/create" target="_blank" rel="noreferrer">Otevřete Google Apps Script</a> pod účtem, kde máte kalendář. Smažte, co tam je, a vložte skript.</li>
+      <li>Vpravo nahoře dejte <b>Nasadit</b>, <b>Nové nasazení</b>. U ozubeného kolečka vyberte <b>Webová aplikace</b>.</li>
+      <li>Spustit jako: <b>Já</b>. Kdo má přístup: <b>Kdokoli</b>. Dejte <b>Nasadit</b>.</li>
+      <li>Povolte přístup ke kalendáři. Google upozorní, že aplikaci neověřil. Je to váš vlastní skript: dejte <b>Rozšířené</b> a <b>Přejít na projekt</b>.</li>
+      <li>Zkopírujte adresu webové aplikace a vložte ji sem.</li>
+    </ol>
+    {copied.startsWith('Označte') && <textarea className="in" rows={4} readOnly value={text} aria-label="Skript" onFocus={(e) => e.target.select()} />}
+    <form className="stack" style={{ gap: 8 }} onSubmit={async (e) => { e.preventDefault(); setBusy(true); setMsg(''); try { await linkGoogle(url); done(); } catch (x) { setMsg((x as Error).message); } setBusy(false); }}><input className="in" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://script.google.com/macros/s/…/exec" aria-label="Adresa webové aplikace" /><button className="btn" disabled={busy || !url.trim()}>{busy ? 'Ověřuji' : 'Propojit'}</button></form>
+    {msg && <p className="small red" role="alert">{msg}</p>}
+  </div>;
+}
+function Calendar() {
+  const g = useStore().settings.gcal, c = useCalendar(), [open, setOpen] = useState(false), [sure, setSure] = useState(false);
+  if (g?.url) return <section className="card stack" style={{ gap: 10 }}><h2 className="h3">Google kalendář</h2><p className="small" role="status" style={{ fontWeight: 600 }}>{c.error || `Propojeno${g.name ? `: ${g.name}` : ''}. Zapsané úkoly: ${c.written}.`}</p><p className="mut small">Platí pro počítač i mobil. Zapíše se jen úkol s termínem, u kterého řeknete „přidej to do kalendáře“ nebo to zapnete.</p>
+    {c.skipped > 0 && <><p className="small">{tasksWord(c.skipped)} jste dřív otevřel ve stránce Googlu. Jestli v kalendáři chybí, zapište je teď.</p><button className="btn" onClick={writeSkipped}>Zapsat chybějící</button></>}
+    {c.error && <button className="link" onClick={() => soon()}>Zkusit znovu</button>}<button className="link" onClick={() => (sure ? unlinkGoogle() : setSure(true))}>{sure ? 'Opravdu odpojit? Události v kalendáři zůstanou.' : 'Odpojit'}</button></section>;
+  return <><section className="card stack" style={{ gap: 10 }}><h2 className="h3">Google kalendář</h2><p className="mut small">Propojíte ho jednou a platí pro počítač i mobil. Úkoly se pak zapisují samy.</p>{open ? <GoogleSteps done={() => setOpen(false)} /> : <button className="btn" onClick={() => setOpen(true)}>Propojit s Google kalendářem</button>}</section>{!open && <DeviceCalendar />}</>;
+}
+function DeviceCalendar() {
+  const v = useStore().settings, c = useCalendar(), [busy, setBusy] = useState(false), [tried, setTried] = useState(false), who = v.calendar ?? (ANDROID ? 'phone' : 'web'), run = async (f: () => Promise<unknown>) => { setBusy(true); try { await f(); } finally { setBusy(false); } };
+  return <section className="card stack" style={{ gap: 10 }}><h2 className="h3">Kalendář bez propojení</h2><p className="mut small">Do kalendáře jde jen úkol, u kterého to řeknete nebo zapnete. Kdo ho tam má zapsat?</p>
+    <Seg label="Kdo zapisuje do kalendáře" v={who} set={(calendar) => saveSettings({ calendar })} opts={[['web', 'Počítač'], ['phone', 'Telefon s Androidem']]} />
+    {who === 'web' ? <p className="mut small">V počítači se otevře předvyplněný Google kalendář a dáte v něm Uložit. Pozdější změny úkolu se do kalendáře nepřenesou.</p>
+      : !ANDROID ? <p className="mut small">Úkoly zapíše telefon, jakmile v něm otevřete Úkolix. Propojení s kalendářem se dělá v telefonu, v Nastavení.</p>
+      : !c.granted ? <><p className="small" role="status">{tried ? 'Telefon přístup ke kalendáři nepovolil. Otevřete nastavení telefonu, dejte Oprávnění, Kalendář a Povolit. Pak se sem vraťte.' : 'Kalendář ještě není propojený.'}</p><button className="btn" disabled={busy} onClick={() => run(async () => { await connectCalendar(); setTried(true); })}>Propojit kalendář</button>{tried && <button className="link" onClick={() => native.openAppSettings()}>Otevřít nastavení telefonu</button>}</>
+      : <><p className="small" role="status" style={{ fontWeight: 600 }}>{c.error || (busy ? 'Zapisuji' : `Propojeno. Zapsané úkoly: ${c.written}.`)}</p>
+        {c.list.length > 0 && <label className="small mut">Zapisovat do<br /><select className="in" style={{ minHeight: 48 }} value={c.chosen} disabled={busy} onChange={(e) => { const id = e.target.value; run(() => pickCalendar(id)); }}>{c.list.map((k) => <option key={k.id} value={k.id}>{k.google ? 'Google: ' : 'Jen v telefonu: '}{k.name}{k.account && k.account !== k.name ? ` (${k.account})` : ''}</option>)}</select></label>}
+        {c.skipped > 0 && <><p className="small">{c.skipped === 1 ? 'Jeden úkol dřív otevřel v kalendáři počítač, telefon ho proto nezapsal.' : `${tasksWord(c.skipped)} dřív otevřel v kalendáři počítač, telefon je proto nezapsal.`} Jestli v kalendáři chybí, zapište ho teď.</p><button className="btn" disabled={busy} onClick={() => run(writeSkipped)}>Zapsat chybějící</button></>}
+        <button className="link" disabled={busy} onClick={() => run(connectCalendar)}>Zkusit zapsat znovu</button></>}
+  </section>;
+}
 function Version() {
   const u = useUpdate(), [asked, setAsked] = useState(false); if (!ANDROID && !DESKTOP) return null;
   return <section className="card"><h2 className="h3">Verze {version()}</h2><p className="mut small" style={{ margin: '6px 0' }} role="status">{u.state === 'ready' ? u.error || `Nová verze ${u.version} je připravená.` : u.state === 'loading' ? `Stahuji verzi ${u.version}: ${u.percent ?? 0} %` : u.state === 'installing' ? `Instaluji${u.percent ? ` ${u.percent} %` : ''}.` : u.state === 'error' ? u.error : asked ? 'Máte nejnovější verzi.' : 'Nové verze hlídá aplikace sama.'}</p>{u.state === 'ready' ? <button className="btn" onClick={installUpdate}>Aktualizovat</button> : (u.state === 'none' || u.state === 'error') && <button className="link" onClick={async () => { setAsked(false); await checkUpdate(true); setAsked(true); }}>Zkontrolovat aktualizace</button>}</section>;
@@ -90,7 +129,7 @@ export function Settings({ close, go }: { close: () => void; go: Go }) {
     <section className="card"><h2 className="h3">Nové úkoly</h2><label className="line"><span className="mut">Upozornění</span><select value={String(v.remind)} onChange={(e) => saveSettings({ remind: num(e.target.value) })}>{opt(REMIND, v.remind)}</select></label><label className="line"><span className="mut">Priorita</span><select value={v.priority} onChange={(e) => saveSettings({ priority: +e.target.value as 1 })}>{[1, 2, 3].map((p) => <option key={p} value={p}>{PRIO[p].toLowerCase()}</option>)}</select></label></section>
     <section className="card"><h2 className="h3">Ráno a večer</h2><Hour k="morning" label="Ranní shrnutí" /><Hour k="evening" label="Večerní úklid" /><div className="line"><span className="mut">Po ťuknutí číst nahlas</span><Switch label="Po ťuknutí číst nahlas" on={v.readAloud} set={(readAloud) => saveSettings({ readAloud })} /></div></section>
     <Words />
-    <section className="card"><h2 className="h3">Kalendář</h2><p className="mut small" style={{ marginTop: 6 }}>Do kalendáře jde jen úkol, u kterého to řeknete nebo zapnete. Kdo ho tam má zapsat?</p><div style={{ marginTop: 10 }}><Seg label="Kdo zapisuje do kalendáře" v={v.calendar ?? (ANDROID ? 'phone' : 'web')} set={(calendar) => saveSettings({ calendar })} opts={[['web', 'Počítač'], ['phone', 'Telefon s Androidem']]} /></div><p className="mut small" style={{ marginTop: 8 }}>{(v.calendar ?? (ANDROID ? 'phone' : 'web')) === 'web' ? 'V počítači se otevře předvyplněný Google kalendář a dáte v něm Uložit. Pozdější změny úkolu se do kalendáře nepřenesou.' : 'Telefon zapíše úkol sám, bez potvrzování, a hlídá i pozdější změny. Musí v něm být Úkolix nainstalovaný.'}</p></section>
+    <Calendar />
     {DESKTOP && <section className="card"><h2 className="h3">Rychlé diktování</h2><p className="mut small" style={{ marginTop: 6 }}>Kdekoli ve Windows zmáčkněte {window.ukolix!.shortcut}.</p><SpeechPack /></section>}
     <Version />
     <button className="btn alt" onClick={() => go('skupiny')}>Skupiny, pořadí a sdílení</button>
