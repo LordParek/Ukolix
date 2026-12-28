@@ -1,8 +1,9 @@
 const { app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, nativeImage, protocol, net, session, screen, shell, utilityProcess } = require('electron');
 const path = require('node:path'), { pathToFileURL } = require('node:url');
-const DIST = path.join(__dirname, '..', 'dist'), ICON = path.join(__dirname, 'icon.png'), KEYS = [['Control+Space', 'Ctrl + mezerník'], ['Control+Shift+Space', 'Ctrl + Shift + mezerník'], ['Control+Alt+U', 'Ctrl + Alt + U']];
+const DIST = path.join(__dirname, '..', 'dist'), ICON = path.join(__dirname, 'icon.png'), KEYS = [['Control+Space', 'Ctrl + mezerník'], ['Control+Shift+Space', 'Ctrl + Shift + mezerník'], ['Control+Alt+U', 'Ctrl + Alt + U']], OPEN = ['Control+Shift+Space', 'Control+Alt+U']; // Ctrl + Alt + mezerník má Claude
+const GOOD = /^(?=(Control|Alt|F\d))((Control|Alt|Shift)\+)*([A-Z0-9]|Space|F([1-9]|1[0-2]))$/, COMMON = /^(Control|Alt)\+[A-Z0-9]$/, nice = (k) => k.replace('Control', 'Ctrl').replace('Space', 'mezerník').replaceAll('+', ' + ');
 const check = process.argv.find((a) => a.startsWith('--overit='));
-let win, quick, tray, quitting = false, shortcut = KEYS[0][1];
+let win, quick, tray, quitting = false, shortcut = KEYS[0][1], openKey = '';
 
 // Hlavička User-Agent musí být bez diakritiky, jinak Supabase neuloží přihlášení (invalid byte sequence for UTF8).
 app.userAgentFallback = app.userAgentFallback.replace(/\S*[^\x20-\x7e]\S*/g, `Ukolix/${app.getVersion()}`);
@@ -23,6 +24,21 @@ function quickWindow() {
   quick.loadURL('app://ukolix/index.html#rychle'); quick.on('close', (e) => { if (!quitting) { e.preventDefault(); quick.hide(); } });
 }
 function show(go) { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); if (go) win.webContents.send('go', go); }
+// Zkratka na otevření, jde změnit v Nastavení a pamatuje se v tomhle počítači.
+const keyFile = () => path.join(app.getPath('userData'), 'zkratka.txt');
+function savedKey() { try { const k = require('node:fs').readFileSync(keyFile(), 'utf8').trim(); return GOOD.test(k) ? k : ''; } catch { return ''; } }
+function useKey(key) { if (globalShortcut.isRegistered(key)) return false; try { if (!globalShortcut.register(key, toggle)) return false; } catch { return false; } openKey = key; trayMenu(); return true; }
+ipcMain.handle('open-key', (e, key) => {
+  if (!ours(e) || key === undefined) return { name: openKey && nice(openKey) };
+  const old = openKey; if (old) globalShortcut.unregister(old);
+  if (key === '') return { name: nice(old) }; // člověk právě mačká novou, stará zatím nereaguje
+  if (key === 'zpet') { if (old) useKey(old); return { name: nice(openKey) }; }
+  if (GOOD.test(key) && COMMON.test(key)) { if (old) useKey(old); return { name: nice(openKey), error: 'Tuhle zkratku používají jiné programy, třeba Ctrl + Z je Zpět. Přidejte k ní Alt nebo Shift.' }; }
+  if (GOOD.test(key) && useKey(key)) { try { require('node:fs').writeFileSync(keyFile(), key); } catch { /* platí aspoň do vypnutí */ } return { name: nice(key) }; }
+  if (old) useKey(old); return { name: nice(openKey), error: GOOD.test(String(key)) ? 'Tuhle zkratku už používá jiný program. Zkuste jinou.' : 'Použijte Ctrl nebo Alt a k tomu písmeno, číslo nebo mezerník.' };
+});
+/** Zkratka na otevření: ukáže okno, a když už je vpředu, zase ho schová. */
+function toggle() { quick.hide(); if (win.isVisible() && !win.isMinimized() && win.isFocused()) win.hide(); else show(); }
 function dictate() {
   if (quick.isVisible()) return quick.hide();
   const { workArea: a } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); quick.setPosition(Math.round(a.x + (a.width - 640) / 2), Math.round(a.y + a.height * 0.12)); quick.show(); quick.focus(); quick.webContents.send('quick');
@@ -31,11 +47,16 @@ app.whenReady().then(() => {
   protocol.handle('app', (req) => { const file = path.normalize(path.join(DIST, decodeURIComponent(new URL(req.url).pathname))); return file.startsWith(DIST + path.sep) ? net.fetch(pathToFileURL(file).toString()) : new Response('', { status: 404 }); });
   session.defaultSession.setPermissionRequestHandler((wc, what, done) => done(['media', 'clipboard-sanitized-write'].includes(what) && wc.getURL().startsWith('app://ukolix/')));
   for (const [key, name] of KEYS) if (globalShortcut.register(key, dictate)) { shortcut = name; break; }
+  for (const key of [savedKey(), ...OPEN]) if (key && useKey(key)) break; // vlastní, jinak první volná
   const login = process.argv.includes('--u-hodin'); main(login); quickWindow();
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, args: ['--u-hodin'] });
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 })); tray.setToolTip('Úkolix'); tray.on('click', () => show());
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Otevřít Úkolix', click: () => show() }, { label: `Diktovat (${shortcut})`, click: dictate }, { label: 'Co mám dnes?', click: () => show('rano-cti') }, { type: 'separator' }, { label: 'Ukončit', click: () => { quitting = true; app.quit(); } }]));
+  trayMenu();
 });
+function trayMenu() {
+  tray?.setContextMenu(Menu.buildFromTemplate([
+    { label: openKey ? `Otevřít Úkolix (${nice(openKey)})` : 'Otevřít Úkolix', click: () => show() }, { label: `Diktovat (${shortcut})`, click: dictate }, { label: 'Co mám dnes?', click: () => show('rano-cti') }, { type: 'separator' }, { label: 'Ukončit', click: () => { quitting = true; app.quit(); } }]));
+}
 // ---- aktualizace: stáhne se na pozadí, nainstaluje se tlačítkem nebo při ukončení
 let update = { state: 'none' }, updater, asked = false;
 const tellUpdate = (u) => { update = u; win?.webContents.send('update', u); };
@@ -72,7 +93,7 @@ ipcMain.handle('transcribe', (e, pcm) => (e.senderFrame?.url.startsWith('app://u
 if (check) app.whenReady().then(async () => {
   const fs = require('node:fs'), file = check.slice(9), raw = fs.readFileSync(file), out = {};
   try { await new Promise((r) => (win.webContents.isLoading() ? win.webContents.once('did-finish-load', r) : r())); await new Promise((r) => setTimeout(r, 3000));
-    out.okno = await win.webContents.executeJavaScript('document.body.innerText.slice(0, 120)'); out.mikrofon = await win.webContents.executeJavaScript('isSecureContext && !!navigator.mediaDevices && !!window.ukolix'); out.zkratka = shortcut;
+    out.okno = await win.webContents.executeJavaScript('document.body.innerText.slice(0, 120)'); out.mikrofon = await win.webContents.executeJavaScript('isSecureContext && !!navigator.mediaDevices && !!window.ukolix'); out.zkratka = shortcut; out.otevreni = openKey; out.zmena = await win.webContents.executeJavaScript("(async () => { const o = window.ukolix.openKey; return [(await o('Control+Alt+K')).name, !!(await o('Control+Space')).error, !!(await o('Shift+A')).error, !!(await o('Control+Z')).error, (await o('Control+Shift+Space')).name].join('|'); })()"); const nap = () => new Promise((r) => setTimeout(r, 700)); show(); await nap(); const a = win.isVisible() && win.isFocused(); toggle(); await nap(); const b = win.isVisible(); toggle(); await nap(); out.prepnuti = [a, b, win.isVisible()].join();
     out.slozka = app.getPath('userData'); session.defaultSession.webRequest.onSendHeaders({ urls: ['https://*.supabase.co/*'] }, (d) => { out.hlavicky = Object.values(d.requestHeaders).join(' | '); out.ua = d.requestHeaders['User-Agent']; });
     out.server = await win.webContents.executeJavaScript(`fetch('${process.env.OVERIT_URL}/auth/v1/health').then((r) => r.status, String)`);
     const pcm = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength); out.prvni = await transcribe(pcm); const t = Date.now(); out.druha = await transcribe(pcm); out.ms = Date.now() - t; out.pripraveno = await win.webContents.executeJavaScript('window.ukolix.speechReady()');
@@ -81,4 +102,4 @@ if (check) app.whenReady().then(async () => {
 app.on('before-quit', () => { quitting = true; }); app.on('will-quit', () => globalShortcut.unregisterAll()); app.on('window-all-closed', () => {});
 const live = new Set();
 ipcMain.on('notify', (_e, n) => { const x = new Notification({ title: String(n.title), body: String(n.body), icon: ICON }); live.add(x); x.on('click', () => { show(n.go); live.delete(x); }); x.on('close', () => live.delete(x)); x.show(); });
-ipcMain.on('hide-quick', () => quick.hide()); ipcMain.on('open-main', (_e, go) => show(go)); ipcMain.on('badge', (_e, n) => tray?.setToolTip(n ? `Úkolix, dnes zbývá ${n}` : 'Úkolix, dnes hotovo'));
+ipcMain.on('hide-quick', () => quick.hide()); ipcMain.on('open-main', (_e, go) => { quick.hide(); show(go); }); ipcMain.on('badge', (_e, n) => tray?.setToolTip(n ? `Úkolix, dnes zbývá ${n}` : 'Úkolix, dnes hotovo'));

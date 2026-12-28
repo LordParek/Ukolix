@@ -126,6 +126,18 @@ function Version() {
   const u = useUpdate(), news = useNews(), ready = u.state === 'ready', [show, setShow] = useState(false), [asked, setAsked] = useState(false); if (!ANDROID && !DESKTOP) return null;
   return <section className="card"><h2 className="h3">Verze {version()}</h2><p className="mut small" style={{ margin: '6px 0' }} role="status">{u.state === 'ready' || (ANDROID && u.state === 'installing') ? updateText(u) : u.state === 'loading' ? `Stahuji verzi ${u.version}: ${u.percent ?? 0} %` : u.state === 'installing' ? `Instaluji${u.percent ? ` ${u.percent} %` : ''}.` : u.state === 'error' ? u.error : asked ? 'Máte nejnovější verzi.' : 'Nové verze hlídá aplikace sama.'}</p>{ready ? news.length > 0 && <><b>Co je nového</b><NewsList items={news} /></> : <button className="link" aria-expanded={show} onClick={() => setShow(!show)}>Co je v téhle verzi</button>}{!ready && show && <NewsList items={current} />}{u.state === 'ready' ? <button className="btn" onClick={installUpdate}>Aktualizovat</button> : (u.state === 'none' || u.state === 'error') && <button className="link" onClick={async () => { setAsked(false); await checkUpdate(true); setAsked(true); }}>Zkontrolovat aktualizace</button>}</section>;
 }
+/** Zkratka na otevření okna. Změní se tak, že ji člověk zmáčkne. */
+function OpenKey() {
+  const [name, setName] = useState(''), [wait, setWait] = useState(false), [error, setError] = useState('');
+  useEffect(() => { window.ukolix!.openKey().then((r) => setName(r.name)); }, []);
+  useEffect(() => {
+    if (!wait) return; let done = false; window.ukolix!.openKey('');
+    const end = (key: string) => { if (done) return; done = true; setWait(false); window.ukolix!.openKey(key).then((r) => { setName(r.name); setError(r.error ?? ''); if (!r.error && key !== 'zpet') say(`Úkolix teď otevřete přes ${r.name}.`); }); };
+    const press = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') return end('zpet'); const k = e.code === 'Space' ? 'Space' : /^F\d+$/.test(e.code) ? e.code : e.code.startsWith('Digit') ? e.code.slice(5) : /^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : ''; if (k) end([e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', k].filter(Boolean).join('+')); };
+    const off = () => end('zpet'); addEventListener('keydown', press, true); addEventListener('blur', off); return () => { removeEventListener('keydown', press, true); removeEventListener('blur', off); off(); };
+  }, [wait]);
+  return <><div className="line"><span className="mut">Otevřít nebo schovat Úkolix</span><span className="row"><b>{wait ? 'Zmáčkněte novou zkratku' : name || 'žádná'}</b><button className="link" onClick={() => { setError(''); setWait(!wait); }}>{wait ? 'Zrušit' : 'Změnit'}</button></span></div>{error && <p className="small" role="alert">{error}</p>}</>;
+}
 /** Pravidelné projití úkolů bez termínu: jak často, který den a v kolik. */
 function Loose({ go }: { go: Go }) {
   const s = useStore(), v = s.settings.loose === undefined ? LOOSE : s.settings.loose, set = (p: Partial<NonNullable<typeof v>>) => saveSettings({ loose: { ...LOOSE, ...v, ...p } }), n = loose().length;
@@ -151,7 +163,7 @@ export function Settings({ close, go }: { close: () => void; go: Go }) {
     <Loose go={go} />
     <Words />
     <Calendar />
-    {DESKTOP && <section className="card"><h2 className="h3">Rychlé diktování</h2><p className="mut small" style={{ marginTop: 6 }}>Kdekoli ve Windows zmáčkněte {window.ukolix!.shortcut}.</p><SpeechPack /></section>}
+    {DESKTOP && <section className="card"><h2 className="h3">Klávesové zkratky</h2><p className="mut small" style={{ marginTop: 6 }}>Fungují kdekoli ve Windows.</p><div className="line"><span className="mut">Diktovat úkol</span><b>{window.ukolix!.shortcut}</b></div><OpenKey /><SpeechPack /></section>}
     <Version />
     <button className="btn alt" onClick={() => go('skupiny')}>Skupiny, pořadí a sdílení</button>
     <section className="card">{db ? <><h2 className="h3">Účet</h2><p className="mut small" style={{ margin: '6px 0' }}>{s.user?.email}. {Object.keys(s.dirty).length ? 'Některé změny čekají na odeslání.' : s.online ? 'Vše je uložené a synchronizované.' : 'Teď bez připojení.'}</p><button className="link" onClick={signOut}>Odhlásit se</button></> : <><h2 className="h3">Zkušební verze</h2><p className="mut small" style={{ marginTop: 6 }}>Úkoly zůstávají jen v tomhle zařízení. Propojení se zapne po založení úložiště.</p></>}</section>

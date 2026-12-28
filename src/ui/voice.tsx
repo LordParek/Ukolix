@@ -96,7 +96,9 @@ export function Dictate({ close, go, group = null, quick, shared }: { shared?: s
     {deleting && phase !== 'end' && <div className="two"><button className="btn" onClick={() => { ear.current?.cancel(); answerDelete(true); finishUp(0); }}>Ano, smazat</button><button className="btn alt" onClick={() => { ear.current?.cancel(); answerDelete(false); finishUp(0); }}>Ne</button></div>}
     {!adds.length && !deleting && phase === 'wait' && <form onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { const v = edit; setEdit(''); take(v); } }}><input className="in" value={edit} onChange={(e) => setEdit(e.target.value)} placeholder="Nebo to napište a dejte Enter" aria-label="Napsat úkol nebo příkaz" /></form>}
   </>;
-  void s; return quick ? <main className="sheet voice">{body}</main> : <div className="veil mid"><section className="sheet voice" role="dialog" aria-modal="true" aria-label="Diktování">{body}</section></div>;
+  const openAll = quick && !adds.length && !deleting && phase !== 'end' ? () => { ear.current?.cancel(); window.ukolix!.openMain(); close(); } : null;
+  useEffect(() => { if (!openAll) return; const k = (e: KeyboardEvent) => { if (e.key === 'Enter' && !(e.target as Element).closest?.('input, textarea, button, select')) { e.preventDefault(); openAll(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); });
+  void s; return quick ? <main className="sheet voice">{body}{openAll && <button className="btn out" onClick={openAll}>Otevřít Úkolix (Enter)</button>}</main> : <div className="veil mid"><section className="sheet voice" role="dialog" aria-modal="true" aria-label="Diktování">{body}</section></div>;
 }
 
 export function Brief({ close, read }: { close: () => void; read?: boolean }) {

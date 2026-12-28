@@ -1,3 +1,7 @@
+# Připravené pro příští verzi (větev priste, nevydáno)
+- Windows: v okénku po Ctrl + mezerník je tlačítko Otevřít Úkolix, stačí i Enter.
+- Windows: Ctrl + Shift + mezerník otevře nebo schová okno (když je obsazená, vezme se další volná). V Nastavení jde zmáčknout vlastní. Uživatel nechce Ctrl + Shift + U a Ctrl + Alt + mezerník mu obsadil Claude.
+
 # Vydáno 28. 12. 2026 odpoledne
 - Aktualizace v mobilu: stáhne se předem v aplikaci a otevře se běžné instalační okno. Tlačítko „V prohlížeči“ zrušené. Vyzkoušeno na emulátoru i bez povolení instalace a po zrušení.
 - Co je nového: src/novinky.json, nový záznam (s vlastním id) přidat nahoru při každé verzi. Ukáže se jen to, co člověk ještě nemá.
