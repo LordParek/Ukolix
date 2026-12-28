@@ -1,4 +1,5 @@
-import { installUpdate, useUpdate } from '../core/update';
+import { ANDROID } from '../core/device';
+import { APK, installUpdate, updateText, useUpdate } from '../core/update';
 import { useRef, useState, type ReactNode } from 'react';
 import { bucket, dateLabel, iso, addDays, whenLabel } from '../core/dates';
 import { answerDelete, change, groupName, say, toggle, undo, useNote } from '../core/store';
@@ -35,7 +36,7 @@ export const NoteCard = ({ t, go }: { t: Task; go: Go }) => <div className={`not
 /** Pruh s novou verzí. Ukáže se, až je co instalovat. */
 export function UpdateBar() {
   const u = useUpdate(); if (u.state !== 'ready' && u.state !== 'installing') return null;
-  return <div className="toast upd" role="region" aria-label="Aktualizace"><span>{u.state === 'installing' ? `Aktualizuji${u.percent ? ` ${u.percent} %` : ''}. Chvilku strpení.` : u.error || `Je tu nová verze ${u.version}.`}</span>{u.state === 'ready' && <button onClick={installUpdate}>Aktualizovat</button>}</div>;
+  return <div className="toast upd" role="region" aria-label="Aktualizace"><span>{updateText(u)}</span><span className="row" style={{ gap: 0, flex: 'none' }}>{ANDROID && u.hint === 'stuck' && <button onClick={() => window.open(APK, '_blank')}>V prohlížeči</button>}{u.state === 'ready' && <button onClick={installUpdate}>Aktualizovat</button>}</span></div>;
 }
 export function Toast() {
   const n = useNote(); if (!n) return null;

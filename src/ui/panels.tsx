@@ -3,7 +3,7 @@ import { ANDROID, connectCalendar, DESKTOP, calendarServer, googleState, type Li
 import { norm, parse } from '../core/parse';
 import { addDays, DAYS, iso, remindLabel, repeatLabel, SHORT, tasksWord, weekday, whenLabel } from '../core/dates';
 import { addGroup, active, alive, change, commitAdds, doneThisWeek, editGroup, get, groupName, groupsOf, isShared, learn, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
-import { checkUpdate, installUpdate, useUpdate, version } from '../core/update';
+import { APK, checkUpdate, installUpdate, updateText, useUpdate, version } from '../core/update';
 import { db, invite, join, leave, signOut } from '../core/sync';
 import { PRIO, type Action, type Freq, type Task } from '../core/types';
 import { Icon, Seg, Sheet, Switch, Tick, type Go } from './bits';
@@ -127,7 +127,7 @@ export function Write({ close }: { close: () => void }) {
 }
 function Version() {
   const u = useUpdate(), [asked, setAsked] = useState(false); if (!ANDROID && !DESKTOP) return null;
-  return <section className="card"><h2 className="h3">Verze {version()}</h2><p className="mut small" style={{ margin: '6px 0' }} role="status">{u.state === 'ready' ? u.error || `Nová verze ${u.version} je připravená.` : u.state === 'loading' ? `Stahuji verzi ${u.version}: ${u.percent ?? 0} %` : u.state === 'installing' ? `Instaluji${u.percent ? ` ${u.percent} %` : ''}.` : u.state === 'error' ? u.error : asked ? 'Máte nejnovější verzi.' : 'Nové verze hlídá aplikace sama.'}</p>{u.state === 'ready' ? <button className="btn" onClick={installUpdate}>Aktualizovat</button> : (u.state === 'none' || u.state === 'error') && <button className="link" onClick={async () => { setAsked(false); await checkUpdate(true); setAsked(true); }}>Zkontrolovat aktualizace</button>}</section>;
+  return <section className="card"><h2 className="h3">Verze {version()}</h2><p className="mut small" style={{ margin: '6px 0' }} role="status">{u.state === 'ready' || (ANDROID && u.state === 'installing') ? updateText(u) : u.state === 'loading' ? `Stahuji verzi ${u.version}: ${u.percent ?? 0} %` : u.state === 'installing' ? `Instaluji${u.percent ? ` ${u.percent} %` : ''}.` : u.state === 'error' ? u.error : asked ? 'Máte nejnovější verzi.' : 'Nové verze hlídá aplikace sama.'}</p>{ANDROID && u.hint === 'stuck' && <button className="link" onClick={() => window.open(APK, '_blank')}>Stáhnout v prohlížeči</button>}{u.state === 'ready' ? <button className="btn" onClick={installUpdate}>Aktualizovat</button> : (u.state === 'none' || u.state === 'error') && <button className="link" onClick={async () => { setAsked(false); await checkUpdate(true); setAsked(true); }}>Zkontrolovat aktualizace</button>}</section>;
 }
 function Words() {
   const s = useStore(), [t, setT] = useState((s.settings.words ?? []).join(', '));

@@ -422,9 +422,22 @@ public class UkolixPlugin extends Plugin {
             call.reject("Povolte Úkolixu instalaci aplikací, vraťte se a ťukněte znovu na Aktualizovat.");
             return;
         }
+        Updater.host = new Updater.Host() {
+            @Override
+            public void confirm(Intent dialog) {
+                notifyListeners("update", new JSObject().put("confirm", true));
+                getActivity().runOnUiThread(() -> getActivity().startActivity(dialog));
+            }
+
+            @Override
+            public void failed(String why) {
+                notifyListeners("update", new JSObject().put("error", why));
+            }
+        };
+        boolean ask = Boolean.TRUE.equals(call.getBoolean("ask", false));
         new Thread(() -> {
             try {
-                Updater.install(getContext(), tag, (percent) -> notifyListeners("update", new JSObject().put("percent", percent)));
+                Updater.install(getContext(), tag, ask, (percent) -> notifyListeners("update", new JSObject().put("percent", percent)));
                 call.resolve();
             } catch (Exception e) {
                 call.reject("Aktualizaci se nepodařilo stáhnout. Zkuste to znovu.", e);
@@ -434,6 +447,7 @@ public class UkolixPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        Updater.host = null;
         release();
         if (tts != null) tts.shutdown();
         super.handleOnDestroy();

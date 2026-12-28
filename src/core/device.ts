@@ -15,7 +15,7 @@ interface Native {
   setWidget(o: { json: string }): Promise<void>; takeQueue(): Promise<{ queue: string }>;
   calendars(o: { ask: boolean }): Promise<{ granted: boolean; list: PhoneCalendar[] }>; openAppSettings(): Promise<void>; keyboard(): Promise<void>;
   saveEvent(o: { id?: string; calendar?: string; title: string; note: string; start: number; end: number; allDay: boolean }): Promise<{ id: string }>; removeEvent(o: { id: string }): Promise<void>;
-  update(o: { tag: string }): Promise<void>; addListener(e: 'update', f: (d: { percent: number }) => void): Promise<PluginListenerHandle>;
+  update(o: { tag: string; ask?: boolean }): Promise<void>; addListener(e: 'update', f: (d: { percent?: number; confirm?: boolean; error?: string }) => void): Promise<PluginListenerHandle>;
   addListener(e: 'speech', f: (d: { text?: string; final?: boolean; error?: string; level?: number }) => void): Promise<PluginListenerHandle>;
 }
 export const native = registerPlugin<Native>('Ukolix');
