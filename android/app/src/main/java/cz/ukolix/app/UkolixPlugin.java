@@ -253,6 +253,7 @@ public class UkolixPlugin extends Plugin {
 
     @PluginMethod
     public void setWidget(PluginCall call) {
+        WidgetData.setColors(getContext(), call.getString("colors", "{}"));
         WidgetData.save(getContext(), call.getString("json", "[]"));
         call.resolve();
     }

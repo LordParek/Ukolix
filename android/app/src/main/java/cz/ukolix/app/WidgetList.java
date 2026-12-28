@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Paint;
+import android.view.View;
 import android.widget.RemoteViews;
 import android.widget.RemoteViewsService;
 import java.util.ArrayList;
@@ -57,9 +58,14 @@ public class WidgetList extends RemoteViewsService {
             int color = c.getColor(p == 3 ? R.color.widget_p3 : p == 1 ? R.color.widget_p1 : R.color.widget_p2);
             v.setTextViewText(R.id.row_title, t.optString("title"));
             v.setInt(R.id.row_title, "setPaintFlags", Paint.ANTI_ALIAS_FLAG | (done ? Paint.STRIKE_THRU_TEXT_FLAG : 0));
+            String group = WidgetData.group(t), time = t.optString("time");
+            boolean none = group.isEmpty() || group.equals("Nezařazené");
+            v.setTextViewText(R.id.row_group, group);
+            v.setTextColor(R.id.row_group, WidgetData.groupColor(c, group));
+            v.setViewVisibility(R.id.row_group, compact && none ? View.GONE : View.VISIBLE);
             if (compact) v.setTextViewText(R.id.row_info, WidgetData.when(t));
             else {
-                v.setTextViewText(R.id.row_info, (late ? "Po termínu, " : next ? WidgetData.day(t) + ", " : "") + t.optString("info"));
+                v.setTextViewText(R.id.row_info, (late ? "po termínu" : next ? WidgetData.day(t) : "") + (time.isEmpty() ? "" : (late || next ? ", " : "") + time));
                 v.setTextViewText(R.id.row_prio, p == 3 ? "Vysoká" : p == 1 ? "Nízká" : "Střední");
                 v.setTextColor(R.id.row_prio, color);
             }

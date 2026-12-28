@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { active, alive, briefing, currentNote, finish, get, groupName, LOOSE, loose, putTasks, saveSettings, sorted, unfinished, whenCalendar } from './store';
+import { active, alive, briefing, currentNote, finish, get, groupHue, groupName, groupsOf, LOOSE, loose, putTasks, saveSettings, sorted, unfinished, whenCalendar } from './store';
 import { czech } from './parse';
 import { addDays, dueAt, iso, tasksWord, time } from './dates';
 import type { Task } from './types';
@@ -12,7 +12,7 @@ export interface PhoneCalendar { id: string; name: string; account: string; goog
 interface Native {
   listen(o: { language: string }): Promise<void>; stopListening(): Promise<void>; cancelListening(): Promise<void>;
   callNumber(o: { number: string }): Promise<void>; speak(o: { text: string }): Promise<void>; hush(): Promise<void>;
-  setWidget(o: { json: string }): Promise<void>; takeQueue(): Promise<{ queue: string; back?: string }>; setWidgetKey(o: { url: string; key: string; owner: string }): Promise<void>; widgetOwner(): Promise<{ owner: string; key: string }>;
+  setWidget(o: { json: string; colors?: string }): Promise<void>; takeQueue(): Promise<{ queue: string; back?: string }>; setWidgetKey(o: { url: string; key: string; owner: string }): Promise<void>; widgetOwner(): Promise<{ owner: string; key: string }>;
   calendars(o: { ask: boolean }): Promise<{ granted: boolean; list: PhoneCalendar[] }>; openAppSettings(): Promise<void>; keyboard(): Promise<void>;
   saveEvent(o: { id?: string; calendar?: string; title: string; note: string; start: number; end: number; allDay: boolean }): Promise<{ id: string }>; removeEvent(o: { id: string }): Promise<void>;
   latest(): Promise<{ tag: string }>; prepareUpdate(o: { tag: string }): Promise<void>; canInstall(): Promise<{ ok: boolean }>; update(o: { tag: string }): Promise<{ allow?: boolean }>; addListener(e: 'update', f: (d: { percent?: number }) => void): Promise<PluginListenerHandle>;
@@ -141,7 +141,7 @@ function desktopAlarms() { // běží, dokud je aplikace u hodin
 // ---- widget a kalendář (Android)
 async function widget() {
   const today = iso(new Date()), done = alive().filter((t) => t.done_at && t.due_date && t.due_date <= today && iso(new Date(t.done_at)) === today).slice(0, 20);
-  await native.setWidget({ json: JSON.stringify([...sorted(active()).slice(0, 100), ...done].map((t) => ({ id: t.id, date: t.due_date ?? '', time: t.due_time ? time(t.due_time) : '', title: t.title, info: groupName(t.group_id) + (t.due_time ? ', ' + time(t.due_time) : ''), priority: t.priority, ...(t.done_at ? { done: true } : {}) }))) });
+  await native.setWidget({ json: JSON.stringify([...sorted(active()).slice(0, 100), ...done].map((t) => ({ id: t.id, date: t.due_date ?? '', time: t.due_time ? time(t.due_time) : '', title: t.title, info: groupName(t.group_id) + (t.due_time ? ', ' + time(t.due_time) : ''), priority: t.priority, ...(t.done_at ? { done: true } : {}) }))), colors: JSON.stringify(Object.fromEntries(groupsOf().map((g) => [g.name, groupHue(g.id)]))) });
 }
 /** Widget dostane vlastní klíč, aby fungoval i se zavřenou aplikací. */
 let keyed = false;

@@ -118,6 +118,30 @@ final class WidgetData {
         return names[d.getDayOfWeek().getValue() - 1] + " " + d.getDayOfMonth() + ". " + d.getMonthValue() + ".";
     }
 
+    /** Název skupiny bez času, který za ním v údajích stojí. */
+    static String group(JSONObject t) {
+        String info = t.optString("info"), time = t.optString("time");
+        return !time.isEmpty() && info.endsWith(", " + time) ? info.substring(0, info.length() - time.length() - 2) : info;
+    }
+
+    static void setColors(Context c, String json) {
+        store(c).edit().putString("colors", json).apply();
+    }
+
+    /** Barva skupiny jako v aplikaci, čitelná na světlém i tmavém widgetu. */
+    static int groupColor(Context c, String group) {
+        try {
+            JSONObject all = new JSONObject(store(c).getString("colors", "{}"));
+            if (all.has(group)) {
+                boolean dark = (c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                return android.graphics.Color.HSVToColor(new float[] { (float) all.getDouble(group), dark ? 0.35f : 0.9f, dark ? 0.97f : 0.45f });
+            }
+        } catch (JSONException ignored) {
+            // bez barev se použije běžná barva textu
+        }
+        return c.getColor(R.color.widget_ink);
+    }
+
     /** Krátký údaj do nízkého widgetu. */
     static String when(JSONObject t) {
         String time = t.optString("time");
