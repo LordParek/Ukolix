@@ -2,7 +2,7 @@ import { ANDROID } from '../core/device';
 import { APK, installUpdate, updateText, useUpdate } from '../core/update';
 import { useRef, useState, type ReactNode } from 'react';
 import { bucket, dateLabel, iso, addDays, whenLabel } from '../core/dates';
-import { answerDelete, change, groupName, say, toggle, undo, useNote } from '../core/store';
+import { answerDelete, change, groupHue, groupName, say, toggle, undo, useNote } from '../core/store';
 import { PRIO, type Task } from '../core/types';
 
 const P = { mic: 'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3', search: 'M16.5 16.5L21 21M4 10.500a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0', cog: 'M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0', plus: 'M12 5v14M5 12h14', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', left: 'M19 12H5M11 6l-6 6 6 6', right: 'M5 12h14M13 6l6 6-6 6', sound: 'M4 10v4h3.500l4.500 4V6L7.500 10zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11', moon: 'M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z', check: 'M5 12.500l5 5 9-11' };
@@ -13,6 +13,8 @@ export const Tick = ({ t }: { t: Task }) => <button className={`tick p${t.priori
 export const postpone = (t: Task) => { const d = addDays(iso(new Date()), 1); change([{ ...t, due_date: d }], `Odloženo na zítra: ${t.title}`); };
 const isToday = (t: Task) => t.due_date === iso(new Date());
 
+/** Štítek skupiny, stejná barva všude. */
+export function GroupTag({ id }: { id: string | null }) { const h = groupHue(id); return <span className={`gt ${h === null ? 'no' : ''}`} style={h === null ? undefined : { '--h': h } as React.CSSProperties}>{groupName(id)}</span>; }
 export function TaskRow({ t, go, showGroup }: { t: Task; go: Go; showGroup?: boolean }) {
   const [x, setX] = useState(0), from = useRef<{ x: number; y: number; on: boolean } | null>(null), now = new Date(), today = iso(now), late = !t.done_at && bucket(t, now) === 'late';
   const when = isToday(t) && showGroup ? (t.due_time ? t.due_time.replace(/^0/, '') : 'kdykoli') : whenLabel(t, today);
@@ -24,7 +26,7 @@ export function TaskRow({ t, go, showGroup }: { t: Task; go: Go; showGroup?: boo
       onPointerMove={(e) => { const f = from.current; if (!f) return; const dx = e.clientX - f.x; if (!f.on && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - f.y) * 1.5) { f.on = true; e.currentTarget.setPointerCapture(e.pointerId); } if (f.on) setX(Math.max(-150, Math.min(150, dx))); }}
       onPointerUp={end} onPointerCancel={() => { from.current = null; setX(0); }} onClickCapture={(e) => { if (Math.abs(x) > 12) { e.stopPropagation(); e.preventDefault(); } }}>
       <Tick t={t} />
-      <button className="open" onClick={() => go('ukol/' + t.id)}><span className="t">{t.title}</span><span className={`m ${late ? 'red' : ''}`}>{showGroup ? groupName(t.group_id) + ', ' : ''}{when}{t.repeat ? ', opakuje se' : ''}{t.checklist.length ? `, ${t.checklist.filter((c) => c.d).length} z ${t.checklist.length}` : ''}</span></button>
+      <button className="open" onClick={() => go('ukol/' + t.id)}><span className="t">{t.title}</span><span className={`m ${late ? 'red' : ''}`}>{showGroup && <GroupTag id={t.group_id} />}{when}{t.repeat ? ', opakuje se' : ''}{t.checklist.length ? `, ${t.checklist.filter((c) => c.d).length} z ${t.checklist.length}` : ''}</span></button>
       <span className={`pr p${t.priority}`}>{PRIO[t.priority]}</span>
     </div>
   </div>;

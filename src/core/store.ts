@@ -58,6 +58,12 @@ export const groupsOf = (s = state): Group[] => {
   return all.sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name, 'cs'));
 };
 export const groupName = (id: string | null, s = state) => (id && s.groups[id] && !s.groups[id].deleted ? s.groups[id].name : 'Nezařazené');
+/** Barva skupiny: drží se jí i po přeřazení a dvě skupiny nemají stejnou, dokud barvy stačí. */
+const HUES = [165, 265, 25, 330, 95, 205, 50, 300];
+export function groupHue(id: string | null, s = state): number | null {
+  if (!id || !s.groups[id] || s.groups[id].deleted) return null; const used = new Set<number>();
+  for (const g of Object.values(s.groups).filter((x) => !x.deleted).map((x) => x.id).sort()) { let i = [...g].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length; if (used.size < HUES.length) while (used.has(i)) i = (i + 1) % HUES.length; used.add(i); if (g === id) return HUES[i]; } return null;
+}
 export const isShared = (id: string, s = state) => s.members.filter((m) => m.group_id === id).length > 1;
 export const partners = (id: string, s = state) => s.members.filter((m) => m.group_id === id && m.user_id !== s.user?.id).map((m) => s.names[m.user_id] || 'druhý člověk');
 export const inGroup = (t: Task, id: string, s = state) => (id === NONE ? !t.group_id || !s.groups[t.group_id] || s.groups[t.group_id].deleted : t.group_id === id);

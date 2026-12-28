@@ -94,7 +94,7 @@ jobs:
         with: { name: android, path: Ukolix-Android.apk, if-no-files-found: error }
   vydat:
     needs: [windows, android]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' # nové verze jen na pokyn, úpravy se sbírají
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8

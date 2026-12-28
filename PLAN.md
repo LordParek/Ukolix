@@ -1,3 +1,8 @@
+# Připravené pro příští verzi (větev priste, nevydáno)
+Vydává se najednou, až to uživatel řekne: sloučit do main a ručně spustit „Sestavit Úkolix“.
+- Popis v náhledu při diktování (jeden i víc úkolů), dlouhý přepis se zmenší.
+- Barevný štítek skupiny v Souhrnu na mobilu i počítači.
+
 # Co přidat příště
 Odsouhlasené, začne se, až bude na počítači i v mobilu verze 1.0.12 s aktualizacemi:
 1. Úkol pro druhého člověka ve sdílené skupině: kdo ho má na starost, i hlasem, a kdo ho splnil.
