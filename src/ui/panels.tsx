@@ -138,7 +138,8 @@ function Loose({ go }: { go: Go }) {
 }
 function Words() {
   const s = useStore(), [t, setT] = useState((s.settings.words ?? []).join(', '));
-  return <section className="card"><h2 className="h3">Moje slova</h2><p className="mut small" style={{ margin: '6px 0 10px' }}>Jména a výrazy, které diktování plete. Oddělujte je čárkou. Když opravíte název úkolu, nová slova se sem přidají sama.</p><textarea className="in" rows={2} aria-label="Moje slova" placeholder="Třeba Kolaudace, Havlíček" value={t} onChange={(e) => setT(e.target.value)} onBlur={() => saveSettings({ words: [...new Set(t.split(/[,\n]/).map((w) => w.trim().slice(0, 40)).filter(Boolean))].slice(-80) })} /></section>;
+  return <section className="card"><h2 className="h3">Moje slova</h2><p className="mut small" style={{ margin: '6px 0 10px' }}>Jména a výrazy, které diktování plete. Oddělujte je čárkou. Když opravíte název úkolu, nová slova se sem přidají sama.</p><textarea className="in" rows={2} aria-label="Moje slova" placeholder="Třeba Kolaudace, Havlíček" value={t} onChange={(e) => setT(e.target.value)} onBlur={() => saveSettings({ words: [...new Set(t.split(/[,\n]/).map((w) => w.trim().slice(0, 40)).filter(Boolean))].slice(-80) })} />
+    {(s.settings.fixes?.length ?? 0) > 0 && <><p className="mut small" style={{ margin: '12px 0 0' }}>Aplikace si pamatuje i to, jak jste opravili nové úkoly před uložením ({s.settings.fixes!.length}), a příště se podle toho řídí.</p><button className="link" onClick={() => { saveSettings({ fixes: [] }); say('Naučené opravy jsou smazané.'); }}>Zapomenout naučené opravy</button></>}</section>;
 }
 export function Settings({ close, go }: { close: () => void; go: Go }) {
   const s = useStore(), v = s.settings;

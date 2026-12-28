@@ -8,6 +8,7 @@ export interface Task {
 }
 export interface Group { id: string; name: string; owner: string; deleted: boolean; updated_at: string }
 export interface Member { group_id: string; user_id: string }
+export interface Fix { veta: string; ukol: { title: string; group?: string; priority?: number } }
 export interface Settings {
   theme: 'light' | 'dark' | 'auto'; remind: number | null; priority: 1 | 2 | 3;
   morning: string | null; evening: string | null; readAloud: boolean;
@@ -16,6 +17,8 @@ export interface Settings {
   calendar?: 'phone' | 'web'; calWeb?: string[];
   /** Slova, která přepis řeči plete: jména, názvy, odborné výrazy. */
   words?: string[];
+  /** Věty, u kterých člověk nový úkol před uložením sám opravil. Podle nich příště rozumí líp. */
+  fixes?: Fix[];
   /** Kdy projít úkoly bez termínu. Den je u týdne 0 (pondělí) až 6, u měsíce 1 až 31. null = vypnuto. */
   loose?: { freq: 'daily' | 'weekly' | 'monthly'; day: number; time: string } | null;
   /** Barvy skupin, které si člověk vybral. */

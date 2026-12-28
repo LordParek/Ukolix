@@ -91,6 +91,17 @@ export function learn(was: string, now: string) {
   const fresh = (now.match(/\p{L}{4,}/gu) ?? []).filter((w) => !old.has(norm(w)) && !known.has(norm(w)));
   if (fresh.length && old.size > 0) saveSettings({ words: [...had, ...new Set(fresh)].slice(-80) });
 }
+/** Ručně opravený nový úkol: zapamatuje se věta a jak to mělo dopadnout. Termín ne, ten je pokaždé jiný. */
+export function learnFix(veta: string, was: Action, now: Action) {
+  const g = (a: Action) => a.group || undefined, same = was.title === now.title && g(was) === g(now) && (was.priority ?? 0) === (now.priority ?? 0); if (same || !now.title || veta.length > 200 || veta.trim().split(/\s+/).length < 2) return;
+  const fix = { veta: veta.trim(), ukol: { title: now.title, ...(g(now) ? { group: g(now) } : {}), ...(now.priority ? { priority: now.priority } : {}) } };
+  saveSettings({ fixes: [...(state.settings.fixes ?? []).filter((x) => norm(x.veta) !== norm(fix.veta)), fix].slice(-60) });
+}
+const stems = (x: string) => new Set(norm(x).split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !/^(zitra|zejtra|dnes|pondel|uter|stred|ctvrt|pate|patk|sobot|nedel|rano|vecer|odpol|dopol|musim|potreb|udelej|pridej|pripom|ukol|kazd|hodin|skupin|priorit|kalend)/.test(w)).map((w) => w.slice(0, 5)));
+/** Nejvýš tři opravy, které s větou opravdu souvisí. */
+export function fixesFor(text: string) {
+  const w = stems(text); return (state.settings.fixes ?? []).map((f) => ({ f, n: [...stems(f.veta)].filter((x) => w.has(x)).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3).map((x) => x.f);
+}
 export function addGroup(name: string): string | null {
   const clean = name.trim().slice(0, 60); if (!clean || norm(clean) === 'nezarazene' || norm(clean) === 'souhrn') return null;
   const had = groupsOf().find((g) => norm(g.name) === norm(clean)); if (had) return had.id;

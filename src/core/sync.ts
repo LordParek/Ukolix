@@ -1,7 +1,7 @@
 import { DESKTOP, transcribeHere, forgetWidget, useServer, useWidgetServer, type Heard } from './device';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { CLOUD, SUPABASE_KEY, SUPABASE_URL } from '../config';
-import { addGroup, commitAdds, get, groupsOf, numbered, open, say, set, whenChanged } from './store';
+import { fixesFor, addGroup, commitAdds, get, groupsOf, numbered, open, say, set, whenChanged } from './store';
 import { addDays, iso, SHORT, weekday } from './dates';
 import type { Action, Group, Member, Task } from './types';
 
@@ -91,6 +91,7 @@ export function context(extra: { pending?: Action[]; current?: number } = {}, li
 }
 /** Umělá inteligence v cloudu. Když není k dispozici, vrátí null a větu rozebere aplikace sama. */
 export async function ask(body: { text?: string; alt?: string; audio?: string; mime?: string; context: unknown }): Promise<{ text: string; actions: Action[] | null; error?: string } | null> {
+  const known = fixesFor(body.text ?? body.alt ?? ''); if (known.length) body = { ...body, context: { ...(body.context as object), priklady: known } };
   if (!db || !navigator.onLine) return null;
   try {
     const stop = new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), body.audio ? 28_000 : 18_000));

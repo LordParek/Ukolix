@@ -3,6 +3,10 @@ Vydává se najednou, až to uživatel řekne: sloučit do main a ručně spusti
 - Popis v náhledu při diktování (jeden i víc úkolů), dlouhý přepis se zmenší.
 - Každá skupina má svou barvu (štítek, záložky, nadpisy sloupců) a jde změnit ve Skupinách.
 - Náhled před uložením jde celý upravit ručně: název, popis, skupina, priorita, termín, upozornění, kalendář, opakování. U víc úkolů jde některý vynechat.
+- Živý widget na Androidu: odškrtnutí se odešle a změny se stáhnou i bez otevřené aplikace (vyzkoušeno na emulátoru). Po vydání ověřit funkci widget.
+- Připomínka úkolů bez termínu: v Nastavení denně, týdně nebo měsíčně, den a hodina (výchozí neděle 18:00), procházení i hlasem.
+- V upozornění na Androidu tlačítko Za hodinu.
+- Porozumění: nové pokyny a příklady, kratší odpovědi, na počítači se přemýšlí souběžně s druhým přepisem, učení z ručních oprav.
 - V úkolu zelené Uložit a výrazné modré Dokončeno místo Hotovo.
 
 # Co přidat příště
@@ -10,7 +14,10 @@ Odsouhlasené, začne se, až bude na počítači i v mobilu verze 1.0.12 s aktu
 1. Úkol pro druhého člověka ve sdílené skupině: kdo ho má na starost, i hlasem, a kdo ho splnil.
    Upozornění na iPhonu vyžaduje spuštěnou webovou verzi přidanou na plochu a web push.
    Na Androidu upozornění na cizí změnu při zavřené aplikaci zatím nechodí.
-2. Tlačítko „Za hodinu“ v upozornění (Hotovo a Na zítra na Androidu už jsou, na Windows zatím žádná).
+2. Tlačítka v upozornění na Windows (na Androidu jsou Hotovo, Za hodinu a Na zítra).
+3. Šablony úkolů: jednou uložený checklist, potom stačí říct „kolaudace podle šablony“. Uživatel chtěl nechat na potom.
+
+Známé omezení: upozornění na úkol přidaný z počítače se v telefonu naplánuje, až se v něm aplikace otevře.
 
 Jen nápady, bez rozhodnutí: připomínka podle místa, fotka k úkolu.
 

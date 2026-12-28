@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hush, listen, speak, warmUp, type Ear } from '../core/device';
 import { parse, type Ctx } from '../core/parse';
-import { answerDelete, change, commitAdds, currentNote, get, groupName, groupsOf, loose, numbered, perform, preview, say, sorted, undo, unfinished, useStore, briefing } from '../core/store';
+import { answerDelete, change, commitAdds, currentNote, get, groupName, groupsOf, learnFix, loose, numbered, perform, preview, say, sorted, undo, unfinished, useStore, briefing } from '../core/store';
 import { ask, context, toText, wake } from '../core/sync';
 import { addDays, dateLabel, iso, plural, remindLabel, repeatLabel, tasksWord, time, whenLabel } from '../core/dates';
 import { PRIO, type Action, type Task } from '../core/types';
@@ -38,9 +38,10 @@ type Phase = 'listen' | 'think' | 'wait' | 'end';
 export function Dictate({ close, go, group = null, quick, shared }: { shared?: string; close: () => void; go: Go; group?: string | null; quick?: boolean }) {
   const [phase, setPhase] = useState<Phase>('listen'), [text, setText] = useState(''), [level, setLevel] = useState(0), [adds, setAdds] = useState<Action[]>([]), [info, setInfo] = useState(''), [deleting, setDeleting] = useState(false), [edit, setEdit] = useState(''), [at, setAt] = useState(-1);
   const ear = useRef<Ear | null>(null), alive = useRef(true), pend = useRef<Action[]>([]), last = useRef(''), turn = useRef(0), s = useStore();
+  const origin = useRef<{ said: string; made: Action } | null>(null), touched = useRef(false);
   const setPending = (a: Action[]) => { pend.current = a; setAdds(a); };
   const finishUp = useCallback((ms = 900) => { setPhase('end'); setTimeout(() => alive.current && close(), ms); }, [close]);
-  const save = useCallback(() => { ear.current?.cancel(); const made = commitAdds(pend.current, group); setPending([]); setInfo(made.length === 1 ? 'Uloženo.' : `Uloženo: ${tasksWord(made.length)}.`); finishUp(); }, [group, finishUp]);
+  const save = useCallback(() => { ear.current?.cancel(); if (touched.current && origin.current && pend.current.length === 1) learnFix(origin.current.said, origin.current.made, pend.current[0]); const made = commitAdds(pend.current, group); setPending([]); setInfo(made.length === 1 ? 'Uloženo.' : `Uloženo: ${tasksWord(made.length)}.`); finishUp(); }, [group, finishUp]);
 
   const take = useCallback(async (said: string, given?: Action[] | null): Promise<void> => {
     setPhase('think'); setText(said); setInfo(''); const list = numbered(), full = last.current ? `${last.current}, ${said}` : said;
@@ -54,7 +55,7 @@ export function Dictate({ close, go, group = null, quick, shared }: { shared?: s
     if (pend.current.length && kind === 'unknown') { setInfo('Nerozuměl jsem. Řekněte „ulož“, nebo co opravit.'); return hear(true); }
     const r = perform(acts, { list }); last.current = '';
     if (r.kind === 'brief') return go('rano-cti'); if (r.kind === 'evening') return go('vecer');
-    if (r.kind === 'adds') { setPending(r.adds); setAt(-1); setInfo(r.text); return hear(true); }
+    if (r.kind === 'adds') { origin.current = !pend.current.length && r.adds.length === 1 ? { said: full, made: r.adds[0] } : origin.current && pend.current.length ? { ...origin.current, made: r.adds[0] } : null; touched.current = false; setPending(r.adds); setAt(-1); setInfo(r.text); return hear(true); }
     setInfo(r.text);
     if (r.kind === 'ask') { setDeleting(true); await speak(r.text); return hear(true); }
     if (r.kind === 'message') { if (acts.some((a) => a.type === 'ask')) last.current = full; await speak(r.text); return hear(true); }
@@ -80,7 +81,7 @@ export function Dictate({ close, go, group = null, quick, shared }: { shared?: s
   const today = iso(new Date()), rows = adds.map((a) => preview(a, group)), one = rows.length === 1 ? rows[0] : null;
   /** Ruční úprava: mikrofon se vypne, aby do ní nemluvil. */
   const handEdit = () => { if (phase !== 'listen') return; turn.current++; ear.current?.cancel(); setLevel(0); setPhase('wait'); };
-  const fix = (i: number, p: Partial<Action>) => setPending(pend.current.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const fix = (i: number, p: Partial<Action>) => { touched.current = true; setPending(pend.current.map((x, j) => (j === i ? { ...x, ...p } : x))); };
   const body = <>
     <div className="hear stack" aria-live="polite">
       <div className="row sp"><h2 className="h3" style={{ fontSize: 18 }}>{phase === 'listen' ? 'Poslouchám' : phase === 'think' ? 'Přemýšlím' : phase === 'end' ? 'Hotovo' : 'Mikrofon je vypnutý'}</h2><button className="link" onClick={close}>{adds.length ? 'Zrušit' : 'Zavřít'}</button></div>
