@@ -45,6 +45,7 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_big" />
         </receiver>
         <receiver android:name=".Updater" android:exported="false" />
+        <activity android:name=".WidgetTap" android:exported="false" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay" />
         <service android:name=".WidgetList" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <provider

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ANDROID, connectCalendar, DESKTOP, calendarServer, googleState, type Link, native, soon, unlinkGoogle, openCalendar, pickCalendar, useCalendar, writeSkipped } from '../core/device';
-import { norm } from '../core/parse';
+import { norm, parse } from '../core/parse';
 import { addDays, DAYS, iso, remindLabel, repeatLabel, SHORT, tasksWord, weekday, whenLabel } from '../core/dates';
-import { addGroup, active, alive, change, doneThisWeek, editGroup, get, groupName, groupsOf, isShared, learn, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
+import { addGroup, active, alive, change, commitAdds, doneThisWeek, editGroup, get, groupName, groupsOf, isShared, learn, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
 import { checkUpdate, installUpdate, useUpdate, version } from '../core/update';
 import { db, invite, join, leave, signOut } from '../core/sync';
-import { PRIO, type Freq, type Task } from '../core/types';
+import { PRIO, type Action, type Freq, type Task } from '../core/types';
 import { Icon, Seg, Sheet, Switch, Tick, type Go } from './bits';
 
 const REMIND = [null, 0, 10, 30, 60, 180, 1440, 2880];
@@ -106,6 +106,24 @@ function DeviceCalendar() {
         {c.skipped > 0 && <><p className="small">{c.skipped === 1 ? 'Jeden úkol dřív otevřel v kalendáři počítač, telefon ho proto nezapsal.' : `${tasksWord(c.skipped)} dřív otevřel v kalendáři počítač, telefon je proto nezapsal.`} Jestli v kalendáři chybí, zapište ho teď.</p><button className="btn" disabled={busy} onClick={() => run(writeSkipped)}>Zapsat chybějící</button></>}
         <button className="link" disabled={busy} onClick={() => run(connectCalendar)}>Zkusit zapsat znovu</button></>}
   </section>;
+}
+/** Ruční zápis, otevírá ho tlačítko plus ve widgetu. Údaje napsané ve větě platí taky, vybrané v políčkách mají přednost. */
+export function Write({ close }: { close: () => void }) {
+  const s = useStore(), box = useRef<HTMLInputElement>(null), [v, setV] = useState(''), [day, setDay] = useState<string | null>(null), [at, setAt] = useState(''), [g, setG] = useState(''), [pr, setPr] = useState<1 | 2 | 3 | null>(null), today = iso(new Date()), tomorrow = addDays(today, 1);
+  useEffect(() => { const i = setTimeout(() => { box.current?.focus(); if (ANDROID) native.keyboard().catch(() => {}); }, 250); return () => clearTimeout(i); }, []);
+  const save = (again: boolean) => {
+    const text = v.trim(); if (!text) return box.current?.focus(); const groups = groupsOf(s).map((x) => x.name), got = parse(text, { now: new Date(), groups, tasks: [] }), base: Action = got.length === 1 && got[0].type === 'add' ? got[0] : { type: 'add', title: text };
+    commitAdds([{ ...base, ...(day ? { date: day } : at && !base.date ? { date: today } : {}), ...(at ? { time: at } : {}), ...(pr ? { priority: pr } : {}), ...(g ? { group: groupName(g) } : {}) }]);
+    if (again) { setV(''); box.current?.focus(); } else close();
+  };
+  return <Sheet title="Nový úkol" close={close}><form className="stack" onSubmit={(e) => { e.preventDefault(); save(false); }}>
+    <input ref={box} className="in" style={{ minHeight: 56, fontSize: 19 }} value={v} onChange={(e) => setV(e.target.value)} placeholder="Co je potřeba udělat?" aria-label="Název nového úkolu" enterKeyHint="done" maxLength={500} />
+    <div className="chips"><button type="button" className="chip" aria-pressed={day === today} onClick={() => setDay(day === today ? null : today)}>Dnes</button><button type="button" className="chip" aria-pressed={day === tomorrow} onClick={() => setDay(day === tomorrow ? null : tomorrow)}>Zítra</button></div>
+    <div className="row wrap"><label className="small mut grow">Den<br /><input className="in" type="date" value={day ?? ''} onChange={(e) => setDay(e.target.value || null)} /></label><label className="small mut grow">Čas<br /><input className="in" type="time" value={at} onChange={(e) => setAt(e.target.value)} /></label></div>
+    <label className="small mut">Skupina<br /><select className="in" value={g} onChange={(e) => setG(e.target.value)}><option value="">Nezařazené</option>{groupsOf(s).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+    <div className="prio" role="group" aria-label="Priorita">{([1, 2, 3] as const).map((p) => <button type="button" key={p} className={`p${p}`} aria-pressed={(pr ?? s.settings.priority) === p} onClick={() => setPr(p)}>{PRIO[p]}</button>)}</div>
+    <button className="btn">Uložit úkol</button><button type="button" className="link" onClick={() => save(true)}>Uložit a psát další</button>
+  </form></Sheet>;
 }
 function Version() {
   const u = useUpdate(), [asked, setAsked] = useState(false); if (!ANDROID && !DESKTOP) return null;

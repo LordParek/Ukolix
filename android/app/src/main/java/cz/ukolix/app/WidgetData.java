@@ -47,6 +47,45 @@ final class WidgetData {
         refresh(c);
     }
 
+    /** Pro seznam: po termínu, dnešní, a když jich zbývá málo, nejbližší další do čtyř. Odškrtnuté jsou dole. */
+    static synchronized List<JSONObject> rows(Context c) {
+        List<JSONObject> out = new ArrayList<>(), finished = new ArrayList<>();
+        for (JSONObject t : today(c)) (t.optBoolean("done") ? finished : out).add(t);
+        String day = LocalDate.now().toString();
+        List<String> done = queue(c);
+        try {
+            JSONArray a = new JSONArray(store(c).getString("tasks", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject t = a.getJSONObject(i);
+                String date = t.getString("date");
+                if (!date.isEmpty() && date.compareTo(day) <= 0) continue;
+                boolean ticked = done.contains(t.getString("id"));
+                t.put("next", true).put("done", ticked);
+                if (ticked) finished.add(t);
+                else if (out.size() < 4) out.add(t);
+            }
+        } catch (JSONException ignored) {}
+        out.addAll(finished);
+        return out;
+    }
+
+    static String day(JSONObject t) {
+        String date = t.optString("date");
+        if (date.isEmpty()) return "bez termínu";
+        LocalDate d = LocalDate.parse(date), now = LocalDate.now();
+        if (d.equals(now)) return "dnes";
+        if (d.equals(now.plusDays(1))) return "zítra";
+        String[] names = { "po", "út", "st", "čt", "pá", "so", "ne" };
+        return names[d.getDayOfWeek().getValue() - 1] + " " + d.getDayOfMonth() + ". " + d.getMonthValue() + ".";
+    }
+
+    /** Krátký údaj do nízkého widgetu. */
+    static String when(JSONObject t) {
+        String time = t.optString("time");
+        if (!t.optBoolean("late") && !t.optBoolean("next")) return time.isEmpty() ? "dnes" : time;
+        return (day(t) + " " + (t.optBoolean("late") ? "" : time)).trim();
+    }
+
     /** Dnešní a prošvihnuté úkoly. Den se počítá tady, aby widget po půlnoci neukazoval včerejšek. */
     static synchronized List<JSONObject> today(Context c) {
         List<JSONObject> out = new ArrayList<>();
@@ -56,7 +95,7 @@ final class WidgetData {
             JSONArray a = new JSONArray(store(c).getString("tasks", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject t = a.getJSONObject(i);
-                if (t.getString("date").compareTo(day) > 0) continue;
+                if (t.getString("date").isEmpty() || t.getString("date").compareTo(day) > 0) continue;
                 t.put("late", t.getString("date").compareTo(day) < 0);
                 t.put("done", done.contains(t.getString("id")));
                 out.add(t);

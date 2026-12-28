@@ -8,7 +8,7 @@ import { startUpdates } from '../core/update';
 import { db, signIn, start, sync } from '../core/sync';
 import { PRIO, type Task } from '../core/types';
 import { Icon, NoteCard, postpone, Seg, TaskRow, Tick, Toast, UpdateBar, type Go } from './bits';
-import { Detail, Groups, History, Settings } from './panels';
+import { Detail, Groups, History, Settings, Write } from './panels';
 import { Brief, Dictate, Evening, typed } from './voice';
 
 const NAMES: Record<Bucket, string> = { late: 'Po termínu', today: 'Dnes', tomorrow: 'Zítra', later: 'Později', none: 'Bez termínu' };
@@ -85,7 +85,7 @@ export default function App() {
     return () => { offs.forEach((o) => o.then((h) => h.remove())); }; }, [s.user?.id]);
   useEffect(() => { if (!import.meta.env.VITE_LOCAL) return; const f = (e: Event) => go((e as CustomEvent).detail); addEventListener('ukolix-zkouska', f); return () => removeEventListener('ukolix-zkouska', f); }, [go]); // jen pro testy
   const layer = useMemo(() => { if (!at) return null; const [a, b] = at.split('/');
-    return a === 'ukol' ? <Detail key={b} id={b} close={close} /> : a === 'skupiny' ? <Groups close={close} /> : a === 'nastaveni' ? <Settings close={close} go={go} /> : a.startsWith('sdilet?') ? <Dictate key={at} close={close} go={go} shared={new URLSearchParams(at.slice(7)).get('text') ?? ''} /> : a === 'diktovat' ? <Dictate close={close} go={go} group={b ?? null} /> : a.startsWith('rano') ? <Brief key={at} close={close} read={a === 'rano-cti'} /> : a.startsWith('vecer') ? <Evening key={at} close={close} read={a === 'vecer-cti'} /> : null; }, [at]);
+    return a === 'ukol' ? <Detail key={b} id={b} close={close} /> : a === 'skupiny' ? <Groups close={close} /> : a === 'nastaveni' ? <Settings close={close} go={go} /> : a === 'napsat' ? <Write close={close} /> : a.startsWith('sdilet?') ? <Dictate key={at} close={close} go={go} shared={new URLSearchParams(at.slice(7)).get('text') ?? ''} /> : a === 'diktovat' ? <Dictate close={close} go={go} group={b ?? null} /> : a.startsWith('rano') ? <Brief key={at} close={close} read={a === 'rano-cti'} /> : a.startsWith('vecer') ? <Evening key={at} close={close} read={a === 'vecer-cti'} /> : null; }, [at]);
   if (!s.ready) return null; if (!s.user && db) return quick ? <main className="log"><p>Nejdřív se přihlaste v hlavním okně.</p></main> : <Login />;
   if (quick) return round ? <Dictate key={round} quick close={hide} go={go} /> : null;
   return <>{wide ? <Desk go={go} /> : <Phone go={go} />}{layer}</>;

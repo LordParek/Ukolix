@@ -1,5 +1,6 @@
 package cz.ukolix.app;
 
+import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Paint;
@@ -13,7 +14,7 @@ public class WidgetList extends RemoteViewsService {
 
     @Override
     public RemoteViewsFactory onGetViewFactory(Intent intent) {
-        return new Rows(getApplicationContext());
+        return new Rows(getApplicationContext(), intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0));
     }
 
     private static class Rows implements RemoteViewsFactory {
@@ -21,8 +22,12 @@ public class WidgetList extends RemoteViewsService {
         private final Context c;
         private List<JSONObject> list = new ArrayList<>();
 
-        Rows(Context c) {
+        private final int widget;
+        private boolean compact;
+
+        Rows(Context c, int widget) {
             this.c = c;
+            this.widget = widget;
         }
 
         @Override
@@ -30,7 +35,8 @@ public class WidgetList extends RemoteViewsService {
 
         @Override
         public void onDataSetChanged() {
-            list = WidgetData.today(c);
+            list = WidgetData.rows(c);
+            compact = BigWidget.compact(c, widget);
         }
 
         @Override
@@ -43,21 +49,25 @@ public class WidgetList extends RemoteViewsService {
 
         @Override
         public RemoteViews getViewAt(int at) {
-            RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_row);
+            RemoteViews v = new RemoteViews(c.getPackageName(), compact ? R.layout.widget_row_compact : R.layout.widget_row);
             if (at >= list.size()) return v;
             JSONObject t = list.get(at);
-            boolean done = t.optBoolean("done"), late = t.optBoolean("late");
+            boolean done = t.optBoolean("done"), late = t.optBoolean("late"), next = t.optBoolean("next");
             int p = t.optInt("priority", 2);
             int color = c.getColor(p == 3 ? R.color.widget_p3 : p == 1 ? R.color.widget_p1 : R.color.widget_p2);
             v.setTextViewText(R.id.row_title, t.optString("title"));
             v.setInt(R.id.row_title, "setPaintFlags", Paint.ANTI_ALIAS_FLAG | (done ? Paint.STRIKE_THRU_TEXT_FLAG : 0));
-            v.setTextViewText(R.id.row_info, (late ? "Po termínu, " : "") + t.optString("info"));
-            v.setTextViewText(R.id.row_prio, p == 3 ? "Vysoká" : p == 1 ? "Nízká" : "Střední");
-            v.setTextColor(R.id.row_prio, color);
+            if (compact) v.setTextViewText(R.id.row_info, WidgetData.when(t));
+            else {
+                v.setTextViewText(R.id.row_info, (late ? "Po termínu, " : next ? WidgetData.day(t) + ", " : "") + t.optString("info"));
+                v.setTextViewText(R.id.row_prio, p == 3 ? "Vysoká" : p == 1 ? "Nízká" : "Střední");
+                v.setTextColor(R.id.row_prio, color);
+            }
             v.setImageViewResource(R.id.row_tick, done ? R.drawable.widget_done : R.drawable.widget_open);
             v.setInt(R.id.row_tick, "setColorFilter", color);
             v.setContentDescription(R.id.row_tick, "Hotovo: " + t.optString("title"));
-            v.setInt(R.id.row_root, "setBackgroundResource", late ? R.drawable.widget_row_late : R.drawable.widget_row_today);
+            v.setInt(R.id.row_root, "setBackgroundResource", late ? R.drawable.widget_row_late : next ? R.drawable.widget_row_next : R.drawable.widget_row_today);
+            v.setOnClickFillInIntent(R.id.row_root, new Intent().putExtra("open", t.optString("id")));
             v.setOnClickFillInIntent(R.id.row_tick, new Intent().putExtra("id", t.optString("id")));
             return v;
         }
@@ -69,7 +79,7 @@ public class WidgetList extends RemoteViewsService {
 
         @Override
         public int getViewTypeCount() {
-            return 1;
+            return 2;
         }
 
         @Override

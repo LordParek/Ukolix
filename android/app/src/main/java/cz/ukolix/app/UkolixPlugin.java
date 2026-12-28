@@ -397,6 +397,18 @@ public class UkolixPlugin extends Plugin {
         }
     }
 
+    /** Vysune klávesnici k políčku, které si stránka právě vybrala. */
+    @PluginMethod
+    public void keyboard(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            android.view.View web = getBridge().getWebView();
+            web.requestFocus();
+            android.view.inputmethod.InputMethodManager m = (android.view.inputmethod.InputMethodManager) getContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+            if (m != null) m.showSoftInput(web, 0);
+            call.resolve();
+        });
+    }
+
     // ---- aktualizace
     @PluginMethod
     public void update(PluginCall call) {

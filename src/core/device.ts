@@ -13,7 +13,7 @@ interface Native {
   listen(o: { language: string }): Promise<void>; stopListening(): Promise<void>; cancelListening(): Promise<void>;
   speak(o: { text: string }): Promise<void>; hush(): Promise<void>;
   setWidget(o: { json: string }): Promise<void>; takeQueue(): Promise<{ queue: string }>;
-  calendars(o: { ask: boolean }): Promise<{ granted: boolean; list: PhoneCalendar[] }>; openAppSettings(): Promise<void>;
+  calendars(o: { ask: boolean }): Promise<{ granted: boolean; list: PhoneCalendar[] }>; openAppSettings(): Promise<void>; keyboard(): Promise<void>;
   saveEvent(o: { id?: string; calendar?: string; title: string; note: string; start: number; end: number; allDay: boolean }): Promise<{ id: string }>; removeEvent(o: { id: string }): Promise<void>;
   update(o: { tag: string }): Promise<void>; addListener(e: 'update', f: (d: { percent: number }) => void): Promise<PluginListenerHandle>;
   addListener(e: 'speech', f: (d: { text?: string; final?: boolean; error?: string; level?: number }) => void): Promise<PluginListenerHandle>;
@@ -131,8 +131,8 @@ function desktopAlarms() { // běží, dokud je aplikace u hodin
 
 // ---- widget a kalendář (Android)
 async function widget() {
-  const until = addDays(iso(new Date()), 7), list = sorted(active()).filter((t) => t.due_date && t.due_date <= until).slice(0, 100);
-  await native.setWidget({ json: JSON.stringify(list.map((t) => ({ id: t.id, date: t.due_date, title: t.title, info: groupName(t.group_id) + (t.due_time ? ', ' + time(t.due_time) : ''), priority: t.priority }))) });
+  const list = sorted(active()).slice(0, 100);
+  await native.setWidget({ json: JSON.stringify(list.map((t) => ({ id: t.id, date: t.due_date ?? '', time: t.due_time ? time(t.due_time) : '', title: t.title, info: groupName(t.group_id) + (t.due_time ? ', ' + time(t.due_time) : ''), priority: t.priority }))) });
 }
 export async function takeWidgetTicks() {
   if (!ANDROID) return; const { queue } = await native.takeQueue(); const ids = JSON.parse(queue || '[]') as string[];

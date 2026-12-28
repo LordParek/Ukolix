@@ -5,6 +5,9 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.net.Uri;
+import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
 import java.util.List;
@@ -13,22 +16,38 @@ import org.json.JSONObject;
 /** Velký widget: dnešní úkoly, které jdou odškrtnout rovnou z plochy. */
 public class BigWidget extends AppWidgetProvider {
 
-    static final String TICK = "cz.ukolix.app.TICK";
+    /** Do nízkého widgetu se vejdou čtyři úkoly jen na jeden řádek. */
+    static boolean compact(Context c, int id) {
+        Bundle o = AppWidgetManager.getInstance(c).getAppWidgetOptions(id);
+        boolean tall = c.getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE;
+        int height = o.getInt(tall ? AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT : AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
+        return height > 0 && height < 310;
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle options) {
+        draw(c, m, id);
+        m.notifyAppWidgetViewDataChanged(id, R.id.widget_list);
+    }
 
     static void draw(Context c, AppWidgetManager m, int id) {
         List<JSONObject> list = WidgetData.today(c);
         int late = 0;
         for (JSONObject t : list) if (t.optBoolean("late") && !t.optBoolean("done")) late++;
-        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_big);
-        v.setTextViewText(R.id.widget_title, "Dnes zbývá " + WidgetData.left(list));
+        RemoteViews v = new RemoteViews(c.getPackageName(), compact(c, id) ? R.layout.widget_big_compact : R.layout.widget_big);
+        int left = WidgetData.left(list);
+        v.setTextViewText(R.id.widget_title, left > 0 ? "Dnes zbývá " + left : list.isEmpty() ? "Dnes volno" : "Dnes hotovo");
         v.setTextViewText(R.id.widget_late, late + " po termínu");
         v.setViewVisibility(R.id.widget_late, late > 0 ? View.VISIBLE : View.GONE);
         v.setOnClickPendingIntent(R.id.widget_head, SmallWidget.open(c, ""));
         v.setOnClickPendingIntent(R.id.widget_mic, SmallWidget.open(c, "diktovat"));
-        v.setRemoteAdapter(R.id.widget_list, new Intent(c, WidgetList.class));
+        v.setOnClickPendingIntent(R.id.widget_plus, SmallWidget.open(c, "napsat"));
+        Intent rows = new Intent(c, WidgetList.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+        rows.setData(Uri.parse(rows.toUri(Intent.URI_INTENT_SCHEME))); // každý widget má svůj seznam
+        v.setRemoteAdapter(R.id.widget_list, rows);
         v.setEmptyView(R.id.widget_list, R.id.widget_empty);
-        Intent tick = new Intent(c, BigWidget.class).setAction(TICK);
-        v.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getBroadcast(c, 1, tick, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE));
+        Intent tap = new Intent(c, WidgetTap.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        v.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getActivity(c, 1, tap, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE));
         m.updateAppWidget(id, v);
     }
 
@@ -36,11 +55,5 @@ public class BigWidget extends AppWidgetProvider {
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         for (int id : ids) draw(c, m, id);
         m.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
-    }
-
-    @Override
-    public void onReceive(Context c, Intent i) {
-        super.onReceive(c, i);
-        if (TICK.equals(i.getAction()) && i.getStringExtra("id") != null) WidgetData.toggle(c, i.getStringExtra("id"));
     }
 }
