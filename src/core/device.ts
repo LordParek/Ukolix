@@ -2,9 +2,9 @@
 import { useSyncExternalStore } from 'react';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { active, alive, briefing, currentNote, finish, get, groupHue, groupName, groupsOf, LOOSE, loose, putTasks, saveSettings, sorted, unfinished, whenCalendar } from './store';
+import { active, alive, briefing, change, currentNote, finish, get, groupHue, groupName, groupsOf, LOOSE, loose, putTasks, saveSettings, say, sorted, toggle, unfinished, whenCalendar } from './store';
 import { czech } from './parse';
-import { addDays, dueAt, iso, tasksWord, time } from './dates';
+import { addDays, dueAt, iso, tasksWord, time, whenLabel } from './dates';
 import type { Task } from './types';
 
 export const ANDROID = Capacitor.getPlatform() === 'android', DESKTOP = !!globalThis.window?.ukolix;
@@ -96,16 +96,41 @@ export async function speak(text: string): Promise<void> {
 export const hush = () => { if (ANDROID) native.hush().catch(() => {}); else globalThis.speechSynthesis?.cancel(); };
 
 // ---- upozornění
+/** Za kolik minut připomenout znovu, když člověk nezareaguje. */
+export const AGAIN = 60;
 export interface Alarm { id: string; at: Date; title: string; body: string; go: string; task?: string }
-const naps = (): Record<string, number> => { try { return JSON.parse(localStorage.getItem(`ukolix:odlozene:${get().user?.id}`) ?? '{}'); } catch { return {}; } };
-/** Připomene úkol znovu za hodinu, termín se nemění. */
-export function nap(id: string) { const now = Date.now(), all = Object.fromEntries(Object.entries({ ...naps(), [id]: now + 36e5 }).filter(([, at]) => at > now)); localStorage.setItem(`ukolix:odlozene:${get().user?.id}`, JSON.stringify(all)); refreshDevice(); }
+const mine = <T,>(what: string): Record<string, T> => { try { return JSON.parse(localStorage.getItem(`ukolix:${what}:${get().user?.id}`) ?? '{}'); } catch { return {}; } };
+const remember = <T,>(what: string, all: Record<string, T>, id: string, v: T, at: (v: T) => number) => localStorage.setItem(`ukolix:${what}:${get().user?.id}`, JSON.stringify(Object.fromEntries(Object.entries({ ...all, [id]: v }).filter(([, x]) => at(x) > Date.now() - 2 * 864e5))));
+/** Odložené připomínky: kdy a pro jaký termín. Když se termín mezitím změní, odložení neplatí. */
+type Nap = number | [number, string]; const napAt = (n: Nap) => (typeof n === 'number' ? n : n[0]), termin = (t: Task) => `${t.due_date} ${t.due_time}`;
+/** Připomene úkol znovu, bez zadání za hodinu. Termín se nemění. */
+export function nap(id: string, at = Date.now() + 36e5) { const t = get().tasks[id]; if (!t) return; remember<Nap>('odlozene', mine('odlozene'), id, [at, termin(t)], napAt); refreshDevice(); }
+/** Kdy se úkol připomene poprvé: podle nastavení úkolu, nebo podle odložení. */
+function firstAt(t: Task, all = mine<Nap>('odlozene')): number | null {
+  const n = all[t.id], due = dueAt(t); if (n && (typeof n === 'number' || n[1] === termin(t))) return napAt(n);
+  return due && t.remind !== null ? due.getTime() - t.remind * 6e4 : null;
+}
+/** Nechat být: termín zůstane a tahle připomínka se už neopakuje. */
+export function leaveIt(id: string) { const t = get().tasks[id], at = t && firstAt(t); if (!at) return; remember<number>('nechat', mine('nechat'), id, at, (x) => x); refreshDevice(); say('Termín zůstává. Znovu už to nepřipomenu.'); }
+/** Posune termín o pár minut od teď a v tu chvíli úkol připomene. */
+export function moveBy(id: string, minutes: number) {
+  const t = get().tasks[id], at = new Date(Math.ceil((Date.now() + minutes * 6e4) / 6e4) * 6e4), hm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`; if (!t) return;
+  change([{ ...t, due_date: iso(at), due_time: hm }], `Posunuto na ${iso(at) === iso(new Date()) ? '' : 'zítra '}${time(hm)}: ${t.title}`); nap(id, at.getTime());
+}
+/** Tlačítka v upozornění, stejná v mobilu i na počítači. Vrací obrazovku, která se má otevřít. */
+export function react(kind: string, id: string): string | null {
+  const t = get().tasks[id]; if (!t) return null;
+  if (kind === 'hotovo') { if (!t.done_at) toggle(id); } else if (kind === 'nechat') leaveIt(id); else if (kind === 'hodina') nap(id); else return 'pripominka/' + id;
+  return null;
+}
 export function alarms(now = new Date(), days = 7): Alarm[] {
-  const s = get().settings, out: Alarm[] = [], today = iso(now), limit = new Date(now.getTime() + 60 * 864e5);
+  const s = get().settings, more = s.again === undefined ? AGAIN : s.again, all = mine<Nap>('odlozene'), left = mine<number>('nechat'), out: Alarm[] = [], today = iso(now), limit = new Date(now.getTime() + 60 * 864e5);
   active().forEach((t) => {
-    const due = dueAt(t); if (!due || t.remind === null) return; const at = new Date(due.getTime() - t.remind * 6e4); if (at <= now || at > limit) return;
-    const lead = t.remind === 0 ? 'Teď' : t.remind === 60 ? 'Za hodinu' : t.remind === 1440 ? `Zítra v ${time(t.due_time!)}` : t.remind < 60 ? `Za ${t.remind} minut` : `V ${time(t.due_time!)}`;
-    out.push({ id: 'u' + t.id, at, title: `${lead}: ${t.title}`, body: groupName(t.group_id) + (t.note ? '. ' + t.note.slice(0, 80) : ''), go: 'ukol/' + t.id, task: t.id });
+    const due = dueAt(t), first = firstAt(t, all); if (!first || first > limit.getTime()) return; const at = new Date(first), moved = !due || t.remind === null || first !== due.getTime() - t.remind * 6e4, common = { go: 'pripominka/' + t.id, task: t.id }, group = groupName(t.group_id);
+    const lead = moved ? 'Připomínám' : t.remind === 0 ? 'Teď' : t.remind === 60 ? 'Za hodinu' : t.remind === 1440 ? `Zítra v ${time(t.due_time!)}` : t.remind! < 60 ? `Za ${t.remind} minut` : `V ${time(t.due_time!)}`;
+    if (at > now) out.push({ id: 'u' + t.id, at, title: `${lead}: ${t.title}`, body: group + (t.note ? '. ' + t.note.slice(0, 80) : ''), ...common });
+    const again = new Date(first + (more ?? 0) * 6e4); // bez reakce ještě jednou a dost
+    if (more && again > now && left[t.id] !== first) out.push({ id: 'p' + t.id, at: again, title: `Nezapomněli jste? ${t.title}`, body: group + (t.due_date ? `. Termín ${whenLabel(t, iso(again))}` : ''), ...common });
   });
   const daily = (hm: string | null, go: string, make: (d: string) => { title: string; body: string } | null) => { if (!hm) return;
     for (let i = 0; i < days; i++) { const d = addDays(today, i), at = new Date(`${d}T${hm}:00`), m = at > now ? make(d) : null; if (m) out.push({ id: go + d, at, go, ...m }); } };
@@ -116,7 +141,6 @@ export function alarms(now = new Date(), days = 7): Alarm[] {
     const d = addDays(today, i), x = new Date(d + 'T12:00'), last = new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate(); if (l.freq === 'weekly' ? (x.getDay() + 6) % 7 !== l.day : l.freq === 'monthly' && x.getDate() !== Math.min(l.day, last)) continue;
     const at = new Date(`${d}T${l.time}:00`); if (at > now) { out.push({ id: 'bez' + d, at, go: 'bezterminu', title: 'Úkoly bez termínu', body: `Máte jich tu ${n}. Ťukněte a projdeme je.` }); made++; }
   }
-  const nap = naps(); Object.keys(nap).forEach((id) => { const t = s && get().tasks[id], at = new Date(nap[id]); if (t && !t.done_at && !t.deleted && at > now) out.push({ id: 'z' + id, at, title: `Odloženo: ${t.title}`, body: groupName(t.group_id), go: 'ukol/' + id, task: id }); });
   return out.sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 const num = (s: string) => { let h = 7; for (const c of s) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return Math.abs(h) || 1; };
@@ -125,7 +149,7 @@ async function androidAlarms() {
   if (!asked) {
     asked = true; await LocalNotifications.requestPermissions();
     await LocalNotifications.createChannel({ id: 'ukoly', name: 'Úkoly', importance: 4, visibility: 1 });
-    await LocalNotifications.registerActionTypes({ types: [{ id: 'ukol', actions: [{ id: 'hotovo', title: 'Hotovo' }, { id: 'hodina', title: 'Za hodinu' }, { id: 'zitra', title: 'Na zítra' }] }] });
+    await LocalNotifications.registerActionTypes({ types: [{ id: 'ukol', actions: [{ id: 'hotovo', title: 'Dokončeno' }, { id: 'posunout', title: 'Posunout' }, { id: 'nechat', title: 'Nechat být' }] }] });
   }
   const want = alarms().slice(0, 60), had = await LocalNotifications.getPending();
   if (had.notifications.length) await LocalNotifications.cancel({ notifications: had.notifications.map((n) => ({ id: n.id })) });
@@ -135,7 +159,7 @@ let checked = new Date();
 function desktopAlarms() { // běží, dokud je aplikace u hodin
   const from = checked, now = new Date(); checked = now;
   if (now.getTime() - from.getTime() > 12 * 36e5) return;
-  alarms(from, 1).filter((a) => a.at <= now).forEach((a) => window.ukolix!.notify({ id: a.id, title: a.title, body: a.body, go: a.go }));
+  alarms(from, 1).filter((a) => a.at <= now).forEach((a) => window.ukolix!.notify({ id: a.id, title: a.title, body: a.body, go: a.go, task: a.task }));
 }
 
 // ---- widget a kalendář (Android)

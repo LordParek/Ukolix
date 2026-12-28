@@ -101,5 +101,7 @@ if (check) app.whenReady().then(async () => {
 });
 app.on('before-quit', () => { quitting = true; }); app.on('will-quit', () => globalShortcut.unregisterAll()); app.on('window-all-closed', () => {});
 const live = new Set();
-ipcMain.on('notify', (_e, n) => { const x = new Notification({ title: String(n.title), body: String(n.body), icon: ICON }); live.add(x); x.on('click', () => { show(n.go); live.delete(x); }); x.on('close', () => live.delete(x)); x.show(); });
+ipcMain.on('notify', (_e, n) => { const x = new Notification({ title: String(n.title), body: String(n.body), icon: ICON, ...(n.task ? { actions: ['Dokončeno', 'Posunout', 'Nechat být'].map((text) => ({ type: 'button', text })) } : {}) }); live.add(x);
+  x.on('action', (e, old) => { const i = e?.actionIndex ?? old; live.delete(x); if (i === 0 || i === 2) win?.webContents.send('go', `akce-${i ? 'nechat' : 'hotovo'}/${n.task}`); else show(n.go); });
+  x.on('click', () => { show(n.go); live.delete(x); }); x.on('close', () => live.delete(x)); x.show(); });
 ipcMain.on('hide-quick', () => quick.hide()); ipcMain.on('open-main', (_e, go) => { quick.hide(); show(go); }); ipcMain.on('badge', (_e, n) => tray?.setToolTip(n ? `Úkolix, dnes zbývá ${n}` : 'Úkolix, dnes hotovo'));

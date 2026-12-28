@@ -1,12 +1,19 @@
 package cz.ukolix.app;
 
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Build;
+import com.capacitorjs.plugins.localnotifications.TimedNotificationPublisher;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -46,9 +53,31 @@ final class WidgetData {
         b.removeAll(back);
         for (String id : undone) if (!b.contains(id)) b.add(id);
         for (String id : redone) if (!q.contains(id)) q.add(id);
+        Set<String> before = open(store(c).getString("tasks", "[]")), now = open(json);
+        before.removeAll(now);
+        for (String id : before) quiet(c, id); // dokončené jinde
         store(c).edit().putString("tasks", json).putString("queue", new JSONArray(q).toString()).putString("back", new JSONArray(b).toString()).apply();
         refresh(c);
         if (!undone.isEmpty() || !redone.isEmpty()) WidgetSync.now(c);
+    }
+
+    private static Set<String> open(String json) {
+        Set<String> out = new HashSet<>();
+        try {
+            JSONArray a = new JSONArray(json);
+            for (int i = 0; i < a.length(); i++) if (!a.getJSONObject(i).optBoolean("done")) out.add(a.getJSONObject(i).optString("id"));
+        } catch (JSONException ignored) {}
+        return out;
+    }
+
+    /** Zruší druhou připomínku úkolu, který je už hotový. Číslo se počítá stejně jako v aplikaci (device.ts, num). */
+    private static void quiet(Context c, String id) {
+        int h = 7;
+        for (char x : ("p" + id).toCharArray()) h = h * 31 + x;
+        PendingIntent p = PendingIntent.getBroadcast(c, Math.max(1, Math.abs(h)), new Intent(c, TimedNotificationPublisher.class), PendingIntent.FLAG_NO_CREATE | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
+        if (p == null) return;
+        c.getSystemService(AlarmManager.class).cancel(p);
+        p.cancel();
     }
 
     static synchronized String takeQueue(Context c, String name) {
@@ -81,6 +110,7 @@ final class WidgetData {
         if (was) {
             if (!q.remove(id)) b.add(id);
         } else if (!b.remove(id)) q.add(id);
+        if (!was) quiet(c, id);
         store(c).edit().putString("queue", new JSONArray(q).toString()).putString("back", new JSONArray(b).toString()).apply();
         refresh(c);
         WidgetSync.now(c);

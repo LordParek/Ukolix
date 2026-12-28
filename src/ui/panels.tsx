@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ANDROID, connectCalendar, DESKTOP, calendarServer, googleState, type Link, native, soon, unlinkGoogle, openCalendar, pickCalendar, useCalendar, writeSkipped } from '../core/device';
+import { AGAIN, ANDROID, connectCalendar, DESKTOP, calendarServer, googleState, leaveIt, type Link, moveBy, native, soon, unlinkGoogle, openCalendar, pickCalendar, useCalendar, writeSkipped } from '../core/device';
 import { norm, parse } from '../core/parse';
 import { addDays, DAYS, iso, remindLabel, repeatLabel, SHORT, tasksWord, weekday, whenLabel } from '../core/dates';
 import { addGroup, active, alive, change, commitAdds, doneThisWeek, editGroup, get, groupHue, groupName, groupsOf, isShared, learn, LOOSE, loose, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
@@ -9,6 +9,18 @@ import { PRIO, type Action, type Freq, type Task } from '../core/types';
 import { GroupTag, Grow, HUES, Icon, NewsList, num, opt, Phones, REMIND, Seg, Sheet, Switch, Tick, type Go } from './bits';
 
 
+/** Po ťuknutí na upozornění: dokončit, posunout, nebo nechat být. */
+export function Reminder({ id, close, go }: { id: string; close: () => void; go: Go }) {
+  const s = useStore(), t = s.tasks[id], today = iso(new Date()), [d, setD] = useState(addDays(today, 1)), [hm, setHm] = useState(t?.due_time?.slice(0, 5) ?? '09:00');
+  if (!t || t.deleted || t.done_at) return <Sheet title="Připomínka" close={close}><p>{t?.done_at ? 'Tenhle úkol už je dokončený.' : 'Tenhle úkol už neexistuje.'}</p></Sheet>;
+  const move = (due_date: string, due_time: string | null) => { change([{ ...t, due_date, due_time }], `Posunuto na ${whenLabel({ due_date, due_time }, today)}: ${t.title}`); close(); }, past = new Date(`${d}T${hm}`) <= new Date();
+  return <Sheet title="Připomínka" close={close}><section className="card" style={{ background: 'var(--td)', padding: 20 }}><h2 className="h2">{t.title}</h2><p>{groupName(t.group_id)}, {whenLabel(t, today)}</p>{t.note && <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.note}</p>}<Phones text={`${t.title}\n${t.note}`} /></section>
+    <div className="two"><button className="btn fin" onClick={() => { toggle(id); close(); }}>✓ Dokončeno</button><button className="btn alt" onClick={() => { leaveIt(id); close(); }}>Nechat být</button></div>
+    <section className="card stack" style={{ gap: 12 }}><h2 className="h3">Posunout</h2><div className="chips">{([[15, 'O 15 minut'], [30, 'O 30 minut'], [60, 'O hodinu'], [120, 'O 2 hodiny'], [180, 'O 3 hodiny']] as const).map(([m, label]) => <button key={m} className="chip" onClick={() => { moveBy(id, m); close(); }}>{label}</button>)}<button className="chip" onClick={() => move(addDays(today, 1), t.due_time)}>Na zítra</button></div>
+      <div className="two"><label><span className="mut small">Vlastní den</span><input className="in" type="date" min={today} value={d} onChange={(e) => e.target.value && setD(e.target.value)} /></label><label><span className="mut small">Čas</span><input className="in" type="time" value={hm} onChange={(e) => e.target.value && setHm(e.target.value)} /></label></div>
+      <button className="btn" disabled={past} onClick={() => move(d, hm)}>{past ? 'Tenhle čas už byl' : `Posunout na ${whenLabel({ due_date: d, due_time: hm }, today)}`}</button></section>
+    <button className="link" onClick={() => go('ukol/' + id)}>Otevřít celý úkol</button></Sheet>;
+}
 export function Detail({ id, close }: { id: string; close: () => void }) {
   const s = useStore(), t = s.tasks[id], [item, setItem] = useState(''), [title, setTitle] = useState(t?.title ?? ''), [note, setNote] = useState(t?.note ?? ''), [sure, setSure] = useState(false);
   useEffect(() => { if (t) setTitle(t.title); }, [t?.title]); useEffect(() => { if (t) setNote(t.note); }, [t?.note]);
@@ -158,7 +170,7 @@ export function Settings({ close, go }: { close: () => void; go: Go }) {
   const Hour = ({ k, label }: { k: 'morning' | 'evening'; label: string }) => <div className="line"><span className="mut">{label}</span><span className="row">{v[k] && <input className="in" style={{ width: 'auto', minHeight: 44 }} type="time" aria-label={`${label}, čas`} value={v[k]!} onChange={(e) => e.target.value && saveSettings({ [k]: e.target.value })} />}<Switch label={label} on={!!v[k]} set={(on) => saveSettings({ [k]: on ? (k === 'morning' ? '07:30' : '20:00') : null })} /></span></div>;
   return <Sheet title="Nastavení" close={close} label="Hotovo">
     <section className="card stack" style={{ gap: 12 }}><h2 className="h3">Vzhled</h2><Seg label="Vzhled" v={v.theme} set={(theme) => saveSettings({ theme })} opts={[['light', 'Světlý'], ['dark', 'Tmavý'], ['auto', DESKTOP ? 'Podle Windows' : 'Podle telefonu']]} /></section>
-    <section className="card"><h2 className="h3">Nové úkoly</h2><label className="line"><span className="mut">Upozornění</span><select value={String(v.remind)} onChange={(e) => saveSettings({ remind: num(e.target.value) })}>{opt(REMIND, v.remind)}</select></label><label className="line"><span className="mut">Priorita</span><select value={v.priority} onChange={(e) => saveSettings({ priority: +e.target.value as 1 })}>{[1, 2, 3].map((p) => <option key={p} value={p}>{PRIO[p].toLowerCase()}</option>)}</select></label></section>
+    <section className="card"><h2 className="h3">Nové úkoly</h2><label className="line"><span className="mut">Upozornění</span><select value={String(v.remind)} onChange={(e) => saveSettings({ remind: num(e.target.value) })}>{opt(REMIND, v.remind)}</select></label><label className="line"><span className="mut">Když nezareaguji, znovu</span><select value={String(v.again === undefined ? AGAIN : v.again)} onChange={(e) => saveSettings({ again: num(e.target.value) })}>{([[30, 'za 30 minut'], [60, 'za hodinu'], [120, 'za 2 hodiny'], [180, 'za 3 hodiny'], [null, 'nepřipomínat']] as const).map(([m, l]) => <option key={String(m)} value={String(m)}>{l}</option>)}</select></label><label className="line"><span className="mut">Priorita</span><select value={v.priority} onChange={(e) => saveSettings({ priority: +e.target.value as 1 })}>{[1, 2, 3].map((p) => <option key={p} value={p}>{PRIO[p].toLowerCase()}</option>)}</select></label></section>
     <section className="card"><h2 className="h3">Ráno a večer</h2><Hour k="morning" label="Ranní shrnutí" /><Hour k="evening" label="Večerní úklid" /><div className="line"><span className="mut">Po ťuknutí číst nahlas</span><Switch label="Po ťuknutí číst nahlas" on={v.readAloud} set={(readAloud) => saveSettings({ readAloud })} /></div></section>
     <Loose go={go} />
     <Words />

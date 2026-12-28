@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { ANDROID, nap, refreshDevice, startDevice, takeWidgetTicks } from '../core/device';
+import { ANDROID, react, refreshDevice, startDevice, takeWidgetTicks } from '../core/device';
 import { bucket, iso, tasksWord, whenLabel, type Bucket } from '../core/dates';
 import { active, addGroup, alive, get, groupName, groupsOf, inGroup, isShared, moveGroup, NONE, partners, saveSettings, sorted, subscribe, toggle, useStore } from '../core/store';
 import { startUpdates } from '../core/update';
 import { db, signIn, start, sync } from '../core/sync';
 import { PRIO, type Task } from '../core/types';
 import { Icon, NoteCard, postpone, Seg, Dot, GroupTag, TaskRow, Tick, Toast, UpdateBar, type Go } from './bits';
-import { Detail, Groups, History, Settings, Write } from './panels';
+import { Detail, Reminder, Groups, History, Settings, Write } from './panels';
 import { Brief, Dictate, Evening, typed } from './voice';
 
 const NAMES: Record<Bucket, string> = { late: 'Po termínu', today: 'Dnes', tomorrow: 'Zítra', later: 'Později', none: 'Bez termínu' };
@@ -75,17 +75,17 @@ export default function App() {
   const go: Go = useCallback((to) => { if (location.hash.startsWith('#rychle') && to) { window.ukolix?.openMain(to); window.ukolix?.hideQuick(); return; } setAt(to); }, []), close = useCallback(() => { setAt(null); }, []), hide = useCallback(() => window.ukolix?.hideQuick(), []);
   useEffect(() => { start().then(startDevice); if (!quick) startUpdates(); const off = subscribe(refreshDevice); return off; }, []);
   useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), f = () => document.documentElement.classList.toggle('dark', s.settings.theme === 'dark' || (s.settings.theme === 'auto' && m.matches)); f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [s.settings.theme]);
-  const alarm = useCallback((to: string) => go(to === 'rano' && get().settings.readAloud ? 'rano-cti' : ['vecer', 'bezterminu'].includes(to) && get().settings.readAloud ? to + '-cti' : to), [go]);
+  const alarm = useCallback((to: string) => to.startsWith('akce-') ? void react(...(to.slice(5).split('/') as [string, string])) : go(to === 'rano' && get().settings.readAloud ? 'rano-cti' : ['vecer', 'bezterminu'].includes(to) && get().settings.readAloud ? to + '-cti' : to), [go]);
   useEffect(() => { window.ukolix?.onGo(alarm); window.ukolix?.onQuick(() => setRound((n) => n + 1)); const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (quick) hide(); else setAt(null); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
   useEffect(() => { if (!ANDROID || !s.user) return; const offs = [
     Native.addListener('appUrlOpen', ({ url }) => go(url.replace(/^ukolix:\/\//, '').replace(/\/$/, '') || null)), Native.addListener('resume', () => { takeWidgetTicks().then(() => sync()); refreshDevice(); }),
     Native.addListener('backButton', () => setAt((x) => { if (x === null) Native.minimizeApp(); return null; })),
-    LocalNotifications.addListener('localNotificationActionPerformed', ({ actionId, notification: n }) => { const t = n.extra?.task && get().tasks[n.extra.task]; if (actionId === 'hotovo' && t) { if (!t.done_at) toggle(t.id); } else if (actionId === 'hodina' && t) nap(t.id); else if (actionId === 'zitra' && t) postpone(t); else if (n.extra?.go) alarm(n.extra.go); })];
+    LocalNotifications.addListener('localNotificationActionPerformed', ({ actionId, notification: n }) => { if (n.extra?.task && actionId !== 'tap') { const to = react(actionId === 'zitra' ? 'posunout' : actionId, n.extra.task); if (to) go(to); } else if (n.extra?.go) alarm(n.extra.go); })];
     takeWidgetTicks(); Native.getLaunchUrl().then((u) => u?.url && go(u.url.replace(/^ukolix:\/\//, '').replace(/\/$/, '') || null));
     return () => { offs.forEach((o) => o.then((h) => h.remove())); }; }, [s.user?.id]);
   useEffect(() => { if (!import.meta.env.VITE_LOCAL) return; const f = (e: Event) => go((e as CustomEvent).detail); addEventListener('ukolix-zkouska', f); return () => removeEventListener('ukolix-zkouska', f); }, [go]); // jen pro testy
   const layer = useMemo(() => { if (!at) return null; const [a, b] = at.split('/');
-    return a === 'ukol' ? <Detail key={b} id={b} close={close} /> : a === 'skupiny' ? <Groups close={close} /> : a === 'nastaveni' ? <Settings close={close} go={go} /> : a === 'napsat' ? <Write close={close} /> : a.startsWith('sdilet?') ? <Dictate key={at} close={close} go={go} shared={new URLSearchParams(at.slice(7)).get('text') ?? ''} /> : a === 'diktovat' ? <Dictate close={close} go={go} group={b ?? null} /> : a.startsWith('rano') ? <Brief key={at} close={close} read={a === 'rano-cti'} /> : a.startsWith('bezterminu') ? <Evening key={at} loose close={close} read={a === 'bezterminu-cti'} /> : a.startsWith('vecer') ? <Evening key={at} close={close} read={a === 'vecer-cti'} /> : null; }, [at]);
+    return a === 'ukol' ? <Detail key={b} id={b} close={close} /> : a === 'pripominka' ? <Reminder key={b} id={b} close={close} go={go} /> : a === 'skupiny' ? <Groups close={close} /> : a === 'nastaveni' ? <Settings close={close} go={go} /> : a === 'napsat' ? <Write close={close} /> : a.startsWith('sdilet?') ? <Dictate key={at} close={close} go={go} shared={new URLSearchParams(at.slice(7)).get('text') ?? ''} /> : a === 'diktovat' ? <Dictate close={close} go={go} group={b ?? null} /> : a.startsWith('rano') ? <Brief key={at} close={close} read={a === 'rano-cti'} /> : a.startsWith('bezterminu') ? <Evening key={at} loose close={close} read={a === 'bezterminu-cti'} /> : a.startsWith('vecer') ? <Evening key={at} close={close} read={a === 'vecer-cti'} /> : null; }, [at]);
   if (!s.ready) return null; if (!s.user && db) return quick ? <main className="log"><p>Nejdřív se přihlaste v hlavním okně.</p></main> : <Login />;
   if (quick) return round ? <Dictate key={round} quick close={hide} go={go} /> : null;
   return <>{wide ? <Desk go={go} /> : <Phone go={go} />}{layer}</>;

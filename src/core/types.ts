@@ -17,6 +17,8 @@ export interface Settings {
   calendar?: 'phone' | 'web'; calWeb?: string[];
   /** Slova, která přepis řeči plete: jména, názvy, odborné výrazy. */
   words?: string[];
+  /** Za kolik minut připomenout ještě jednou, když člověk nezareaguje. null = už ne. */
+  again?: number | null;
   /** Věty, u kterých člověk nový úkol před uložením sám opravil. Podle nich příště rozumí líp. */
   fixes?: Fix[];
   /** Kdy projít úkoly bez termínu. Den je u týdne 0 (pondělí) až 6, u měsíce 1 až 31. null = vypnuto. */
