@@ -16,6 +16,8 @@ export interface Settings {
   calendar?: 'phone' | 'web'; calWeb?: string[];
   /** Slova, která přepis řeči plete: jména, názvy, odborné výrazy. */
   words?: string[];
+  /** Kdy projít úkoly bez termínu. Den je u týdne 0 (pondělí) až 6, u měsíce 1 až 31. null = vypnuto. */
+  loose?: { freq: 'daily' | 'weekly' | 'monthly'; day: number; time: string } | null;
   /** Barvy skupin, které si člověk vybral. */
   colors?: Record<string, number>;
   /** Google kalendář propojený přihlášením. Klíče má jen server. */

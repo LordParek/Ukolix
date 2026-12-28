@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ANDROID, connectCalendar, DESKTOP, calendarServer, googleState, type Link, native, soon, unlinkGoogle, openCalendar, pickCalendar, useCalendar, writeSkipped } from '../core/device';
 import { norm, parse } from '../core/parse';
 import { addDays, DAYS, iso, remindLabel, repeatLabel, SHORT, tasksWord, weekday, whenLabel } from '../core/dates';
-import { addGroup, active, alive, change, commitAdds, doneThisWeek, editGroup, get, groupHue, groupName, groupsOf, isShared, learn, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
+import { addGroup, active, alive, change, commitAdds, doneThisWeek, editGroup, get, groupHue, groupName, groupsOf, isShared, learn, LOOSE, loose, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
 import { APK, checkUpdate, installUpdate, updateText, useUpdate, version } from '../core/update';
 import { db, invite, join, leave, signOut } from '../core/sync';
 import { PRIO, type Action, type Freq, type Task } from '../core/types';
@@ -126,6 +126,16 @@ function Version() {
   const u = useUpdate(), [asked, setAsked] = useState(false); if (!ANDROID && !DESKTOP) return null;
   return <section className="card"><h2 className="h3">Verze {version()}</h2><p className="mut small" style={{ margin: '6px 0' }} role="status">{u.state === 'ready' || (ANDROID && u.state === 'installing') ? updateText(u) : u.state === 'loading' ? `Stahuji verzi ${u.version}: ${u.percent ?? 0} %` : u.state === 'installing' ? `Instaluji${u.percent ? ` ${u.percent} %` : ''}.` : u.state === 'error' ? u.error : asked ? 'Máte nejnovější verzi.' : 'Nové verze hlídá aplikace sama.'}</p>{ANDROID && u.hint === 'stuck' && <button className="link" onClick={() => window.open(APK, '_blank')}>Stáhnout v prohlížeči</button>}{u.state === 'ready' ? <button className="btn" onClick={installUpdate}>Aktualizovat</button> : (u.state === 'none' || u.state === 'error') && <button className="link" onClick={async () => { setAsked(false); await checkUpdate(true); setAsked(true); }}>Zkontrolovat aktualizace</button>}</section>;
 }
+/** Pravidelné projití úkolů bez termínu: jak často, který den a v kolik. */
+function Loose({ go }: { go: Go }) {
+  const s = useStore(), v = s.settings.loose === undefined ? LOOSE : s.settings.loose, set = (p: Partial<NonNullable<typeof v>>) => saveSettings({ loose: { ...LOOSE, ...v, ...p } }), n = loose().length;
+  return <section className="card"><h2 className="h3">Úkoly bez termínu</h2><p className="mut small" style={{ margin: '6px 0' }}>Aplikace je připomene a projde je s vámi. Dáte jim den, necháte je být, nebo je smažete.</p>
+    <div className="line"><span className="mut">Připomínat</span><Switch label="Připomínat úkoly bez termínu" on={!!v} set={(on) => saveSettings({ loose: on ? LOOSE : null })} /></div>
+    {v && <><label className="line"><span className="mut">Jak často</span><select value={v.freq} onChange={(e) => { const freq = e.target.value as typeof v.freq; set({ freq, day: freq === 'monthly' ? 1 : 6 }); }}><option value="daily">každý den</option><option value="weekly">každý týden</option><option value="monthly">každý měsíc</option></select></label>
+      {v.freq !== 'daily' && <label className="line"><span className="mut">Který den</span><select value={v.day} onChange={(e) => set({ day: +e.target.value })}>{v.freq === 'weekly' ? DAYS.map((d, i) => <option key={d} value={i}>{d}</option>) : Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>{i + 1}.{i > 27 ? ' (nebo poslední den)' : ''}</option>)}</select></label>}
+      <label className="line"><span className="mut">V kolik</span><input className="in" style={{ width: 'auto', minHeight: 44 }} type="time" value={v.time} onChange={(e) => e.target.value && set({ time: e.target.value })} /></label></>}
+    <button className="link" disabled={!n} onClick={() => go('bezterminu')}>{n ? `Projít teď (${n})` : 'Teď žádné nemáte'}</button></section>;
+}
 function Words() {
   const s = useStore(), [t, setT] = useState((s.settings.words ?? []).join(', '));
   return <section className="card"><h2 className="h3">Moje slova</h2><p className="mut small" style={{ margin: '6px 0 10px' }}>Jména a výrazy, které diktování plete. Oddělujte je čárkou. Když opravíte název úkolu, nová slova se sem přidají sama.</p><textarea className="in" rows={2} aria-label="Moje slova" placeholder="Třeba Kolaudace, Havlíček" value={t} onChange={(e) => setT(e.target.value)} onBlur={() => saveSettings({ words: [...new Set(t.split(/[,\n]/).map((w) => w.trim().slice(0, 40)).filter(Boolean))].slice(-80) })} /></section>;
@@ -137,6 +147,7 @@ export function Settings({ close, go }: { close: () => void; go: Go }) {
     <section className="card stack" style={{ gap: 12 }}><h2 className="h3">Vzhled</h2><Seg label="Vzhled" v={v.theme} set={(theme) => saveSettings({ theme })} opts={[['light', 'Světlý'], ['dark', 'Tmavý'], ['auto', DESKTOP ? 'Podle Windows' : 'Podle telefonu']]} /></section>
     <section className="card"><h2 className="h3">Nové úkoly</h2><label className="line"><span className="mut">Upozornění</span><select value={String(v.remind)} onChange={(e) => saveSettings({ remind: num(e.target.value) })}>{opt(REMIND, v.remind)}</select></label><label className="line"><span className="mut">Priorita</span><select value={v.priority} onChange={(e) => saveSettings({ priority: +e.target.value as 1 })}>{[1, 2, 3].map((p) => <option key={p} value={p}>{PRIO[p].toLowerCase()}</option>)}</select></label></section>
     <section className="card"><h2 className="h3">Ráno a večer</h2><Hour k="morning" label="Ranní shrnutí" /><Hour k="evening" label="Večerní úklid" /><div className="line"><span className="mut">Po ťuknutí číst nahlas</span><Switch label="Po ťuknutí číst nahlas" on={v.readAloud} set={(readAloud) => saveSettings({ readAloud })} /></div></section>
+    <Loose go={go} />
     <Words />
     <Calendar />
     {DESKTOP && <section className="card"><h2 className="h3">Rychlé diktování</h2><p className="mut small" style={{ marginTop: 6 }}>Kdekoli ve Windows zmáčkněte {window.ukolix!.shortcut}.</p><SpeechPack /></section>}

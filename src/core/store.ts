@@ -214,6 +214,8 @@ export function briefing(now = new Date(), forDate = iso(now)) {
   const spoken = hi + head + (first.length ? ' Nejdřív: ' + first.map(line).join(', ') + '.' : '') + (rest.length ? ' Potom: ' + rest.map(line).join(', ') + '.' : '') + (late.length ? ' Po termínu: ' + late.map((t) => t.title).join(', ') + '.' : '');
   return { head, first, rest, late, today, spoken };
 }
+export const LOOSE = { freq: 'weekly' as const, day: 6, time: '18:00' };
+export const loose = () => sorted(active()).filter((t) => !t.due_date);
 export const unfinished = (now = new Date()) => sorted(active()).filter((t) => t.due_date && t.due_date <= iso(now));
 export const doneThisWeek = (now = new Date()) => {
   const mon = new Date(now); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7)); mon.setHours(0, 0, 0, 0); const days = Array(7).fill(0) as number[];

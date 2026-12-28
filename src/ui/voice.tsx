@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hush, listen, speak, warmUp, type Ear } from '../core/device';
 import { parse, type Ctx } from '../core/parse';
-import { answerDelete, change, commitAdds, currentNote, get, groupName, groupsOf, numbered, perform, preview, say, sorted, undo, unfinished, useStore, briefing } from '../core/store';
+import { answerDelete, change, commitAdds, currentNote, get, groupName, groupsOf, loose, numbered, perform, preview, say, sorted, undo, unfinished, useStore, briefing } from '../core/store';
 import { ask, context, toText, wake } from '../core/sync';
 import { addDays, dateLabel, iso, plural, remindLabel, repeatLabel, tasksWord, time, whenLabel } from '../core/dates';
 import { PRIO, type Action, type Task } from '../core/types';
@@ -106,10 +106,10 @@ export function Brief({ close, read }: { close: () => void; read?: boolean }) {
   return <Sheet title={new Date().getHours() < 10 ? 'Dobré ráno' : 'Co mám dnes'} close={close}><p style={{ fontSize: 20, lineHeight: '28px', fontWeight: 600 }}>{b.head}</p><Part n="Nejdřív" list={b.first} cls="td" /><Part n="Potom" list={b.rest} /><Part n="Po termínu" list={b.late} cls="red" /><button className="btn" onClick={say1}><Icon n="sound" />{on ? 'Zastavit čtení' : 'Přečíst nahlas'}</button><p className="mut small">Kdykoli se můžete zeptat hlasem: „Co mám dnes?“</p></Sheet>;
 }
 
-export function Evening({ close, read }: { close: () => void; read?: boolean }) {
+export function Evening({ close, read, loose: free }: { close: () => void; read?: boolean; loose?: boolean }) {
   useStore(); const [kept, setKept] = useState<string[]>([]), [voice, setVoice] = useState(false), [heard, setHeard] = useState(''), [hint, setHint] = useState(''), [level, setLevel] = useState(0), [txt, setTxt] = useState('');
   const run = useRef(false), ear = useRef<Ear | null>(null), keptRef = useRef(kept); keptRef.current = kept;
-  const todo = () => unfinished().filter((t) => !keptRef.current.includes(t.id)), list = todo(), t = list[0], today = iso(new Date());
+  const todo = () => (free ? loose() : unfinished()).filter((t) => !keptRef.current.includes(t.id)), list = todo(), t = list[0], today = iso(new Date());
   const keep = (id: string) => { keptRef.current = [...keptRef.current, id]; setKept(keptRef.current); };
   const tomorrow = (ts: Task[]) => change(ts.map((x) => ({ ...x, due_date: addDays(today, 1) })), ts.length === 1 ? `Zítra: ${ts[0].title}` : `Na zítra přesunuto ${tasksWord(ts.length)}`);
   async function answer(said: string, given?: Action[] | null): Promise<boolean> {
@@ -124,8 +124,8 @@ export function Evening({ close, read }: { close: () => void; read?: boolean }) 
     if (run.current) { run.current = false; ear.current?.cancel(); hush(); return setVoice(false); }
     run.current = true; setVoice(true); let miss = 0;
     while (run.current) {
-      const cur = todo()[0]; if (!cur) { await speak('Hotovo, dnešek máte uklizený.'); break; }
-      if (!miss) await speak(`Úkol ${cur.title} ještě není hotový. Co s ním?`); if (!run.current) break;
+      const cur = todo()[0]; if (!cur) { await speak(free ? 'Hotovo, všechno je projité.' : 'Hotovo, dnešek máte uklizený.'); break; }
+      if (!miss) await speak(free ? `Úkol ${cur.title} nemá termín. Kdy ho uděláte?` : `Úkol ${cur.title} ještě není hotový. Co s ním?`); if (!run.current) break;
       const e = listen({ text: setHeard, level: setLevel }); ear.current = e; const h = await e.result; setLevel(0); if (!run.current) break;
       let said = h.text, acts: Action[] | null | undefined; if (h.audio) { const all = sorted([cur, ...numbered().filter((x) => x.id !== cur.id)]), r = await toText(h, context({ current: all.indexOf(cur) + 1 }, all), (t) => { setHeard(t); return short(t, { current: 1 }); }); said = r.text; acts = r.actions; if (r.error) setHint(r.error); }
       if (await answer(said, acts)) miss = 0; else if (++miss > 2) { setHint('Neslyším vás, můžete odpovědět tlačítky.'); break; }
@@ -133,13 +133,13 @@ export function Evening({ close, read }: { close: () => void; read?: boolean }) 
     run.current = false; setVoice(false);
   }
   useEffect(() => { say(''); if (read) talk(); return () => { run.current = false; ear.current?.cancel(); hush(); }; }, []);
-  return <Sheet title="Večerní úklid" close={close}>{t ? <>
+  return <Sheet title={free ? 'Úkoly bez termínu' : 'Večerní úklid'} close={close}>{t ? <>
     <p className="mut" style={{ fontSize: 17 }}>{list.length === 1 ? 'Zbývá poslední úkol. Co s ním?' : `Zbývá ${tasksWord(list.length)}. Co s tímhle?`}</p>
     <section className="card" style={{ background: 'var(--td)', padding: 20 }}><h2 className="h2">{t.title}</h2><p>{groupName(t.group_id)}, {whenLabel(t, today)}, priorita {PRIO[t.priority].toLowerCase()}</p></section>
-    <div className="two"><button className="btn" onClick={() => perform([{ type: 'done', task: 1 }], { list: [t] })}>Je hotový</button><button className="btn" onClick={() => tomorrow([t])}>Na zítra</button><button className="btn alt" onClick={() => change([{ ...t, due_date: null, due_time: null, calendar: false, repeat: null }], `Bez termínu: ${t.title}`)}>Bez termínu</button><button className="btn alt" onClick={() => keep(t.id)}>Nechat být</button></div>
-    <div className="two"><button className="btn out" onClick={talk}><Icon n="mic" s={20} />{voice ? 'Zastavit' : 'Hlasem'}</button><button className="btn out" onClick={() => tomorrow(list)}>Vše na zítra</button></div>
+    <div className="two"><button className="btn" onClick={() => perform([{ type: 'done', task: 1 }], { list: [t] })}>Je hotový</button><button className="btn" onClick={() => tomorrow([t])}>Na zítra</button>{free ? <button className="btn alt" onClick={() => change([{ ...t, deleted: true }], `Smazáno: ${t.title}`)}>Smazat</button> : <button className="btn alt" onClick={() => change([{ ...t, due_date: null, due_time: null, calendar: false, repeat: null }], `Bez termínu: ${t.title}`)}>Bez termínu</button>}<button className="btn alt" onClick={() => keep(t.id)}>Nechat být</button></div>
+    <div className="two"><button className="btn out" onClick={talk}><Icon n="mic" s={20} />{voice ? 'Zastavit' : 'Hlasem'}</button>{free ? <label className="btn out" style={{ position: 'relative' }}>Vybrat den<input type="date" aria-label="Vybrat den" min={today} value="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0 }} onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* otevře se samo */ } }} onChange={(e) => e.target.value && change([{ ...t, due_date: e.target.value }], `${t.title}: ${dateLabel(e.target.value, today)}`)} /></label> : <button className="btn out" onClick={() => tomorrow(list)}>Vše na zítra</button>}</div>
     {voice && <div className="hear"><p className="h3">{heard ? `„${heard}“` : 'Poslouchám'}</p><Wave level={level} /></div>}{hint && <p className="h3" role="status">{hint}</p>}
     {!voice && <form onSubmit={(e) => { e.preventDefault(); const v = txt; setTxt(''); answer(v); }}><input className="in" value={txt} onChange={(e) => setTxt(e.target.value)} aria-label="Odpověď" placeholder="Nebo napište, třeba „na pátek“" /></form>}
-    <p className="mut small">Odpovídat můžete: „hotovo“, „zítra“, „na pátek“, „nech to být“ nebo „všechno na zítra“.</p></> : <p style={{ fontSize: 22, lineHeight: '30px', fontWeight: 600 }}>Hotovo, dnešek máte uklizený.</p>}</Sheet>;
+    <p className="mut small">Odpovídat můžete: „hotovo“, „zítra“, „na pátek“, „nech to být“ nebo {free ? '„smaž to“' : '„všechno na zítra“'}.</p></> : <p style={{ fontSize: 22, lineHeight: '30px', fontWeight: 600 }}>{free ? 'Hotovo, všechno je projité.' : 'Hotovo, dnešek máte uklizený.'}</p>}</Sheet>;
 }
 export { Seg, dateLabel, get };

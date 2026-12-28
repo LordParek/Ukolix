@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { active, alive, briefing, currentNote, finish, get, groupName, putTasks, saveSettings, sorted, unfinished, whenCalendar } from './store';
+import { active, alive, briefing, currentNote, finish, get, groupName, LOOSE, loose, putTasks, saveSettings, sorted, unfinished, whenCalendar } from './store';
 import { czech } from './parse';
 import { addDays, dueAt, iso, tasksWord, time } from './dates';
 import type { Task } from './types';
@@ -97,6 +97,9 @@ export const hush = () => { if (ANDROID) native.hush().catch(() => {}); else glo
 
 // ---- upozornění
 export interface Alarm { id: string; at: Date; title: string; body: string; go: string; task?: string }
+const naps = (): Record<string, number> => { try { return JSON.parse(localStorage.getItem(`ukolix:odlozene:${get().user?.id}`) ?? '{}'); } catch { return {}; } };
+/** Připomene úkol znovu za hodinu, termín se nemění. */
+export function nap(id: string) { const now = Date.now(), all = Object.fromEntries(Object.entries({ ...naps(), [id]: now + 36e5 }).filter(([, at]) => at > now)); localStorage.setItem(`ukolix:odlozene:${get().user?.id}`, JSON.stringify(all)); refreshDevice(); }
 export function alarms(now = new Date(), days = 7): Alarm[] {
   const s = get().settings, out: Alarm[] = [], today = iso(now), limit = new Date(now.getTime() + 60 * 864e5);
   active().forEach((t) => {
@@ -108,6 +111,12 @@ export function alarms(now = new Date(), days = 7): Alarm[] {
     for (let i = 0; i < days; i++) { const d = addDays(today, i), at = new Date(`${d}T${hm}:00`), m = at > now ? make(d) : null; if (m) out.push({ id: go + d, at, go, ...m }); } };
   daily(s.morning, 'rano', (d) => { const b = briefing(now, d); return b.today.length || b.late.length ? { title: 'Dobré ráno', body: b.head + (b.first.length ? ' Nejdřív: ' + b.first.map((t) => t.title).join(', ') + '.' : '') } : null; });
   daily(s.evening, 'vecer', (d) => { const n = active().filter((t) => t.due_date && t.due_date <= d).length; return n ? { title: 'Večerní úklid', body: `Zbývá ${tasksWord(n)}. Ťukněte a projdeme je.` } : null; });
+  const l = s.loose === undefined ? LOOSE : s.loose, n = loose().length; // úkoly bez termínu nikdy nepípnou, tak se připomenou takhle
+  if (l && n) for (let i = 0, made = 0; i < (days < 7 ? days : 40) && made < 5; i++) {
+    const d = addDays(today, i), x = new Date(d + 'T12:00'), last = new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate(); if (l.freq === 'weekly' ? (x.getDay() + 6) % 7 !== l.day : l.freq === 'monthly' && x.getDate() !== Math.min(l.day, last)) continue;
+    const at = new Date(`${d}T${l.time}:00`); if (at > now) { out.push({ id: 'bez' + d, at, go: 'bezterminu', title: 'Úkoly bez termínu', body: `Máte jich tu ${n}. Ťukněte a projdeme je.` }); made++; }
+  }
+  const nap = naps(); Object.keys(nap).forEach((id) => { const t = s && get().tasks[id], at = new Date(nap[id]); if (t && !t.done_at && !t.deleted && at > now) out.push({ id: 'z' + id, at, title: `Odloženo: ${t.title}`, body: groupName(t.group_id), go: 'ukol/' + id, task: id }); });
   return out.sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 const num = (s: string) => { let h = 7; for (const c of s) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return Math.abs(h) || 1; };
@@ -116,7 +125,7 @@ async function androidAlarms() {
   if (!asked) {
     asked = true; await LocalNotifications.requestPermissions();
     await LocalNotifications.createChannel({ id: 'ukoly', name: 'Úkoly', importance: 4, visibility: 1 });
-    await LocalNotifications.registerActionTypes({ types: [{ id: 'ukol', actions: [{ id: 'hotovo', title: 'Hotovo' }, { id: 'zitra', title: 'Odložit na zítra' }] }] });
+    await LocalNotifications.registerActionTypes({ types: [{ id: 'ukol', actions: [{ id: 'hotovo', title: 'Hotovo' }, { id: 'hodina', title: 'Za hodinu' }, { id: 'zitra', title: 'Na zítra' }] }] });
   }
   const want = alarms().slice(0, 60), had = await LocalNotifications.getPending();
   if (had.notifications.length) await LocalNotifications.cancel({ notifications: had.notifications.map((n) => ({ id: n.id })) });
