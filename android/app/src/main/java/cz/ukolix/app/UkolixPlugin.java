@@ -31,6 +31,7 @@ import java.util.TimeZone;
 @CapacitorPlugin(
     name = "Ukolix",
     permissions = {
+        @Permission(alias = "phone", strings = { Manifest.permission.CALL_PHONE }),
         @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }),
         @Permission(alias = "calendar", strings = { Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR })
     }
@@ -235,6 +236,33 @@ public class UkolixPlugin extends Plugin {
     }
 
     // ---- widget
+    /** Zavolá rovnou. Když to člověk nepovolí, otevře se číselník s vyplněným číslem. */
+    @PluginMethod
+    public void callNumber(PluginCall call) {
+        if (getPermissionState("phone") != PermissionState.GRANTED) requestPermissionForAlias("phone", call, "phoneResult");
+        else dial(call);
+    }
+
+    @PermissionCallback
+    private void phoneResult(PluginCall call) {
+        dial(call);
+    }
+
+    private void dial(PluginCall call) {
+        String number = call.getString("number", "");
+        if (number == null || !number.matches("\\+?\\d{9,15}")) {
+            call.reject("Tohle není telefonní číslo.");
+            return;
+        }
+        boolean direct = getPermissionState("phone") == PermissionState.GRANTED;
+        try {
+            getActivity().startActivity(new Intent(direct ? Intent.ACTION_CALL : Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + number)));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("V tomhle zařízení nejde volat.");
+        }
+    }
+
     @PluginMethod
     public void setWidget(PluginCall call) {
         WidgetData.save(getContext(), call.getString("json", "[]"));

@@ -11,7 +11,7 @@ export const ANDROID = Capacitor.getPlatform() === 'android', DESKTOP = !!global
 export interface PhoneCalendar { id: string; name: string; account: string; google: boolean; primary: boolean; synced: boolean }
 interface Native {
   listen(o: { language: string }): Promise<void>; stopListening(): Promise<void>; cancelListening(): Promise<void>;
-  speak(o: { text: string }): Promise<void>; hush(): Promise<void>;
+  callNumber(o: { number: string }): Promise<void>; speak(o: { text: string }): Promise<void>; hush(): Promise<void>;
   setWidget(o: { json: string }): Promise<void>; takeQueue(): Promise<{ queue: string; back?: string }>; setWidgetKey(o: { url: string; key: string; owner: string }): Promise<void>; widgetOwner(): Promise<{ owner: string; key: string }>;
   calendars(o: { ask: boolean }): Promise<{ granted: boolean; list: PhoneCalendar[] }>; openAppSettings(): Promise<void>; keyboard(): Promise<void>;
   saveEvent(o: { id?: string; calendar?: string; title: string; note: string; start: number; end: number; allDay: boolean }): Promise<{ id: string }>; removeEvent(o: { id: string }): Promise<void>;

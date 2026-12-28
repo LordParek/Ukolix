@@ -1,14 +1,26 @@
-import { ANDROID } from '../core/device';
+import { ANDROID, DESKTOP, native } from '../core/device';
 import { APK, installUpdate, updateText, useUpdate } from '../core/update';
-import { useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { bucket, dateLabel, iso, addDays, whenLabel, remindLabel } from '../core/dates';
 import { answerDelete, change, groupHue, groupName, HUES, say, toggle, undo, useNote } from '../core/store';
 import { PRIO, type Task } from '../core/types';
+import { phones } from '../core/phone';
 
-const P = { mic: 'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3', search: 'M16.5 16.5L21 21M4 10.500a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0', cog: 'M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0', plus: 'M12 5v14M5 12h14', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', left: 'M19 12H5M11 6l-6 6 6 6', right: 'M5 12h14M13 6l6 6-6 6', sound: 'M4 10v4h3.500l4.500 4V6L7.500 10zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11', moon: 'M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z', check: 'M5 12.500l5 5 9-11' };
+const P = { phone: 'M6 3h3l2 5-2.500 1.500a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3', mic: 'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3', search: 'M16.5 16.5L21 21M4 10.500a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0', cog: 'M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0', plus: 'M12 5v14M5 12h14', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', left: 'M19 12H5M11 6l-6 6 6 6', right: 'M5 12h14M13 6l6 6-6 6', sound: 'M4 10v4h3.500l4.500 4V6L7.500 10zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11', moon: 'M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z', check: 'M5 12.500l5 5 9-11' };
 export const Icon = ({ n, s = 22 }: { n: keyof typeof P; s?: number }) => <svg className="ic" aria-hidden width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={n === 'check' ? 3.5 : 2} strokeLinecap="round" strokeLinejoin="round"><path d={P[n]} /></svg>;
 export type Go = (to: string | null) => void;
 
+/** Pole na delší text: roste s obsahem, ať je vidět celý. */
+export function Grow({ min = 0, style, ...p }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { min?: number }) {
+  const r = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => { const e = r.current, fit = () => { if (!e) return; e.style.height = 'auto'; e.style.height = Math.max(min, e.scrollHeight + e.offsetHeight - e.clientHeight) + 'px'; }; fit(); addEventListener('resize', fit); return () => removeEventListener('resize', fit); }, [p.value, min]);
+  return <textarea ref={r} rows={1} {...p} style={{ ...style, resize: 'none', overflow: 'hidden' }} />;
+}
+/** Telefon z názvu nebo popisu. V mobilu se ťuknutím volá, na počítači se číslo zkopíruje. */
+export function Phones({ text }: { text: string }) {
+  return <>{phones(text).map((p) => <div className="line" key={p.dial}><span className="mut">Telefon</span>{DESKTOP ? <button className="call" aria-label={`Zkopírovat ${p.show}`} onClick={() => { navigator.clipboard.writeText(p.dial).then(() => say('Číslo je zkopírované.')); }}><Icon n="phone" s={18} />{p.show}</button>
+    : <a className="call" href={`tel:${p.dial}`} aria-label={`Zavolat ${p.show}`} onClick={(e) => { if (ANDROID) { e.preventDefault(); native.callNumber({ number: p.dial }).catch((x) => say(x.message)); } }}><Icon n="phone" s={18} />{p.show}</a>}</div>)}</>;
+}
 export const Tick = ({ t }: { t: Task }) => <button className={`tick p${t.priority}`} role="checkbox" aria-checked={!!t.done_at} aria-label={`Hotovo: ${t.title}`} onClick={() => toggle(t.id)}><i>{t.done_at && <span style={{ color: 'var(--card)', display: 'grid' }}><Icon n="check" s={13} /></span>}</i></button>;
 export const postpone = (t: Task) => { const d = addDays(iso(new Date()), 1); change([{ ...t, due_date: d }], `Odloženo na zítra: ${t.title}`); };
 const isToday = (t: Task) => t.due_date === iso(new Date());

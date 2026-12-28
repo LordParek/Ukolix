@@ -6,7 +6,7 @@ import { addGroup, active, alive, change, commitAdds, doneThisWeek, editGroup, g
 import { APK, checkUpdate, installUpdate, updateText, useUpdate, version } from '../core/update';
 import { db, invite, join, leave, signOut } from '../core/sync';
 import { PRIO, type Action, type Freq, type Task } from '../core/types';
-import { GroupTag, HUES, Icon, num, opt, REMIND, Seg, Sheet, Switch, Tick, type Go } from './bits';
+import { GroupTag, Grow, HUES, Icon, num, opt, Phones, REMIND, Seg, Sheet, Switch, Tick, type Go } from './bits';
 
 
 export function Detail({ id, close }: { id: string; close: () => void }) {
@@ -19,9 +19,9 @@ export function Detail({ id, close }: { id: string; close: () => void }) {
   const freq = (f: Freq | '') => up({ due_date: f ? at : t.due_date, repeat: !f ? null : f === 'weekly' ? { freq: f, days: [weekday(at)] } : f === 'monthly' ? { freq: f, day: +at.slice(8) } : { freq: f } });
   return <Sheet title="Úkol" close={() => { save(); close(); }} label="Zpět">
     <textarea className="in h2" rows={1} style={{ fontSize: 24, lineHeight: '30px', fieldSizing: 'content' } as object} aria-label="Název úkolu" value={title} onChange={(e) => setTitle(e.target.value.replace(/\n/g, ' '))} onBlur={save} />
-    <textarea className="in" rows={2} aria-label="Popis úkolu" placeholder="Přidat popis" value={note} onChange={(e) => setNote(e.target.value)} onBlur={save} />
+    <Grow className="in" min={116} aria-label="Popis úkolu" placeholder="Přidat popis" value={note} onChange={(e) => setNote(e.target.value)} onBlur={save} />
     <div className="prio" role="group" aria-label="Priorita">{([1, 2, 3] as const).map((p) => <button key={p} className={`p${p}`} aria-pressed={t.priority === p} onClick={() => up({ priority: p })}>{PRIO[p]}</button>)}</div>
-    <div className="card" style={{ padding: '4px 16px' }}>
+    <div className="card" style={{ padding: '4px 16px' }}><Phones text={`${title}\n${note}`} />
       <label className="line"><span className="mut">Skupina</span><select value={t.group_id && s.groups[t.group_id] ? t.group_id : ''} onChange={(e) => up({ group_id: e.target.value || null })}><option value="">Nezařazené</option>{groupsOf(s).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
       <div className="line"><span className="mut">Termín</span><b>{whenLabel(t, today)}</b></div>
       <div className="stack" style={{ gap: 8, paddingBottom: 12 }}>
