@@ -1,0 +1,10 @@
+name: Záznamy kalendáře
+on: { workflow_dispatch: }
+permissions: { contents: read }
+jobs:
+  zaznamy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: node zaznamy.mjs
+        env: { SUPABASE_ACCESS_TOKEN: "${{ secrets.SUPABASE_ACCESS_TOKEN }}" }
