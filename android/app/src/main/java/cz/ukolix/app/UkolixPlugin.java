@@ -40,6 +40,7 @@ public class UkolixPlugin extends Plugin {
     private SpeechRecognizer recognizer;
     private TextToSpeech tts;
     private boolean ttsReady = false;
+    private boolean hidden = false;
     private PluginCall speaking;
 
     // ---- diktování
@@ -72,6 +73,10 @@ public class UkolixPlugin extends Plugin {
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
         getActivity().runOnUiThread(() -> {
+            if (hidden) {
+                call.reject("Diktovat jde jen v otevřené aplikaci.");
+                return;
+            }
             try {
                 release();
                 recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
@@ -100,6 +105,7 @@ public class UkolixPlugin extends Plugin {
         });
     }
 
+    /** Uvolní mikrofon i spojení s rozpoznáváním řeči. Jinak by mohlo přestat reagovat „Hey Google“. */
     private void release() {
         if (recognizer != null) {
             recognizer.cancel();
@@ -118,6 +124,10 @@ public class UkolixPlugin extends Plugin {
 
         private void send(JSObject data) {
             if (mine == recognizer) notifyListeners("speech", data);
+        }
+
+        private void end() {
+            if (mine == recognizer) release();
         }
 
         private String first(Bundle b) {
@@ -160,6 +170,7 @@ public class UkolixPlugin extends Plugin {
             o.put("text", first(b));
             o.put("final", true);
             send(o);
+            end();
         }
 
         @Override
@@ -173,6 +184,7 @@ public class UkolixPlugin extends Plugin {
             JSObject o = new JSObject();
             o.put("error", text);
             send(o);
+            end();
         }
 
         @Override
@@ -514,6 +526,23 @@ public class UkolixPlugin extends Plugin {
             }
             then.accept(file);
         }).start();
+    }
+
+    @Override
+    protected void handleOnStart() {
+        super.handleOnStart();
+        hidden = false;
+    }
+
+    /** Po odchodu z aplikace se nikdy neposlouchá. */
+    @Override
+    protected void handleOnStop() {
+        hidden = true;
+        if (recognizer != null) {
+            release();
+            notifyListeners("speech", new JSObject().put("error", "Diktování skončilo, protože jste odešli z aplikace."));
+        }
+        super.handleOnStop();
     }
 
     @Override

@@ -2,6 +2,7 @@
 - Aktualizace v mobilu: stáhne se předem v aplikaci a otevře se běžné instalační okno. Tlačítko „V prohlížeči“ zrušené. Vyzkoušeno na emulátoru i bez povolení instalace a po zrušení.
 - Co je nového: src/novinky.json, nový záznam (s vlastním id) přidat nahoru při každé verzi. Ukáže se jen to, co člověk ještě nemá.
 - Widget ukazuje skupinu v její barvě.
+- Po diktování a po odchodu z aplikace se uvolní rozpoznávání řeči (uživateli přestalo fungovat Hey Google).
 
 # Vydáno 28. 12. 2026
 Další úpravy se zase sbírají ve větvi priste a vydají se najednou, až to uživatel řekne.
