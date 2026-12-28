@@ -103,7 +103,8 @@ jobs:
       - run: |
           files=(Ukolix-Windows.exe Ukolix-Windows.exe.blockmap latest.yml); note="Do počítače Ukolix-Windows.exe."
           if [ "$PODEPSANO" = 1 ]; then files+=(Ukolix-Android.apk); note="$note Do telefonu Ukolix-Android.apk."; fi
-          gh release create "v1.0.${{ github.run_number }}" "${files[@]}" --repo "$GITHUB_REPOSITORY" --title "Úkolix 1.0.${{ github.run_number }}" --notes "$note" --latest
+          gh api "repos/$GITHUB_REPOSITORY/contents/src/novinky.json?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" > novinky.json; note="$note"$'\n\n'"Co je nového:"$'\n'"$(jq -r '.[0].items[] | "- " + .' novinky.json)"
+          gh release create "v1.0.${{ github.run_number }}" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Úkolix 1.0.${{ github.run_number }}" --notes "$note" --latest
         env: { GH_TOKEN: "${{ github.token }}", PODEPSANO: "${{ needs.android.outputs.podepsano }}" }
   web:
     needs: testy

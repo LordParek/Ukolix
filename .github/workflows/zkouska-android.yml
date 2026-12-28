@@ -29,7 +29,7 @@ jobs:
           CFG=$(find ~/.android ~/.config "$HOME" -name config.ini -path '*t.avd*' 2>/dev/null | head -1); echo "CFG $CFG"; sed -i '/disk.dataPartition.size/d' "$CFG"; echo 'disk.dataPartition.size=3G' >> "$CFG"; export ANDROID_AVD_HOME=$(dirname "$(dirname "$CFG")"); emulator -accel-check || true; df -h / | tail -1
           (nohup emulator -avd t -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 >emu.log 2>&1 &)
           timeout 150 adb wait-for-device || { echo EMU; tail -30 emu.log; exit 1; }; until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done; sleep 15
-          bash zkouska-android.sh
+          POVOLIT=1 bash zkouska-android.sh; adb uninstall cz.ukolix.app; echo "#### BEZ POVOLENÍ"; POVOLIT=0 bash zkouska-android.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: snimky, path: snimky }

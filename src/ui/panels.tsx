@@ -3,10 +3,10 @@ import { ANDROID, connectCalendar, DESKTOP, calendarServer, googleState, type Li
 import { norm, parse } from '../core/parse';
 import { addDays, DAYS, iso, remindLabel, repeatLabel, SHORT, tasksWord, weekday, whenLabel } from '../core/dates';
 import { addGroup, active, alive, change, commitAdds, doneThisWeek, editGroup, get, groupHue, groupName, groupsOf, isShared, learn, LOOSE, loose, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
-import { APK, checkUpdate, installUpdate, updateText, useUpdate, version } from '../core/update';
+import { checkUpdate, current, installUpdate, updateText, useNews, useUpdate, version } from '../core/update';
 import { db, invite, join, leave, signOut } from '../core/sync';
 import { PRIO, type Action, type Freq, type Task } from '../core/types';
-import { GroupTag, Grow, HUES, Icon, num, opt, Phones, REMIND, Seg, Sheet, Switch, Tick, type Go } from './bits';
+import { GroupTag, Grow, HUES, Icon, NewsList, num, opt, Phones, REMIND, Seg, Sheet, Switch, Tick, type Go } from './bits';
 
 
 export function Detail({ id, close }: { id: string; close: () => void }) {
@@ -123,8 +123,8 @@ export function Write({ close }: { close: () => void }) {
   </form></Sheet>;
 }
 function Version() {
-  const u = useUpdate(), [asked, setAsked] = useState(false); if (!ANDROID && !DESKTOP) return null;
-  return <section className="card"><h2 className="h3">Verze {version()}</h2><p className="mut small" style={{ margin: '6px 0' }} role="status">{u.state === 'ready' || (ANDROID && u.state === 'installing') ? updateText(u) : u.state === 'loading' ? `Stahuji verzi ${u.version}: ${u.percent ?? 0} %` : u.state === 'installing' ? `Instaluji${u.percent ? ` ${u.percent} %` : ''}.` : u.state === 'error' ? u.error : asked ? 'Máte nejnovější verzi.' : 'Nové verze hlídá aplikace sama.'}</p>{ANDROID && u.hint === 'stuck' && <button className="link" onClick={() => window.open(APK, '_blank')}>Stáhnout v prohlížeči</button>}{u.state === 'ready' ? <button className="btn" onClick={installUpdate}>Aktualizovat</button> : (u.state === 'none' || u.state === 'error') && <button className="link" onClick={async () => { setAsked(false); await checkUpdate(true); setAsked(true); }}>Zkontrolovat aktualizace</button>}</section>;
+  const u = useUpdate(), news = useNews(), ready = u.state === 'ready', [show, setShow] = useState(false), [asked, setAsked] = useState(false); if (!ANDROID && !DESKTOP) return null;
+  return <section className="card"><h2 className="h3">Verze {version()}</h2><p className="mut small" style={{ margin: '6px 0' }} role="status">{u.state === 'ready' || (ANDROID && u.state === 'installing') ? updateText(u) : u.state === 'loading' ? `Stahuji verzi ${u.version}: ${u.percent ?? 0} %` : u.state === 'installing' ? `Instaluji${u.percent ? ` ${u.percent} %` : ''}.` : u.state === 'error' ? u.error : asked ? 'Máte nejnovější verzi.' : 'Nové verze hlídá aplikace sama.'}</p>{ready ? news.length > 0 && <><b>Co je nového</b><NewsList items={news} /></> : <button className="link" aria-expanded={show} onClick={() => setShow(!show)}>Co je v téhle verzi</button>}{!ready && show && <NewsList items={current} />}{u.state === 'ready' ? <button className="btn" onClick={installUpdate}>Aktualizovat</button> : (u.state === 'none' || u.state === 'error') && <button className="link" onClick={async () => { setAsked(false); await checkUpdate(true); setAsked(true); }}>Zkontrolovat aktualizace</button>}</section>;
 }
 /** Pravidelné projití úkolů bez termínu: jak často, který den a v kolik. */
 function Loose({ go }: { go: Go }) {

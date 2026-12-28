@@ -468,44 +468,55 @@ public class UkolixPlugin extends Plugin {
         }).start();
     }
 
+    /** Stáhne novou verzi předem, aby ťuknutí na Aktualizovat rovnou otevřelo instalaci. */
+    @PluginMethod
+    public void prepareUpdate(PluginCall call) {
+        get(call, (file) -> call.resolve());
+    }
+
+    @PluginMethod
+    public void canInstall(PluginCall call) {
+        call.resolve(new JSObject().put("ok", getContext().getPackageManager().canRequestPackageInstalls()));
+    }
+
+    /** Otevře běžné instalační okno telefonu. Bez povolení instalovat nejdřív to správné místo v nastavení. */
     @PluginMethod
     public void update(PluginCall call) {
+        if (!getContext().getPackageManager().canRequestPackageInstalls()) {
+            getActivity().startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName())));
+            call.resolve(new JSObject().put("allow", true));
+            return;
+        }
+        get(call, (file) -> getActivity().runOnUiThread(() -> {
+            try {
+                getActivity().startActivity(Updater.open(getContext(), file));
+                call.resolve(new JSObject());
+            } catch (RuntimeException e) {
+                call.reject("Telefon instalaci neotevřel. Zkuste to znovu.", e);
+            }
+        }));
+    }
+
+    private void get(PluginCall call, java.util.function.Consumer<java.io.File> then) {
         String tag = call.getString("tag", "");
         if (tag == null || !tag.matches("v\\d+\\.\\d+\\.\\d+")) {
             call.reject("Neplatná verze.");
             return;
         }
-        if (!getContext().getPackageManager().canRequestPackageInstalls()) {
-            getActivity().startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName())));
-            call.reject("Povolte Úkolixu instalaci aplikací, vraťte se a ťukněte znovu na Aktualizovat.");
-            return;
-        }
-        Updater.host = new Updater.Host() {
-            @Override
-            public void confirm(Intent dialog) {
-                notifyListeners("update", new JSObject().put("confirm", true));
-                getActivity().runOnUiThread(() -> getActivity().startActivity(dialog));
-            }
-
-            @Override
-            public void failed(String why) {
-                notifyListeners("update", new JSObject().put("error", why));
-            }
-        };
-        boolean ask = Boolean.TRUE.equals(call.getBoolean("ask", false));
         new Thread(() -> {
+            java.io.File file;
             try {
-                Updater.install(getContext(), tag, ask, (percent) -> notifyListeners("update", new JSObject().put("percent", percent)));
-                call.resolve();
+                file = Updater.download(getContext(), tag, (percent) -> notifyListeners("update", new JSObject().put("percent", percent)));
             } catch (Exception e) {
-                call.reject("Aktualizaci se nepodařilo stáhnout. Zkuste to znovu.", e);
+                call.reject("Aktualizaci se nepodařilo stáhnout. Zkontrolujte internet a zkuste to znovu.", e);
+                return;
             }
+            then.accept(file);
         }).start();
     }
 
     @Override
     protected void handleOnDestroy() {
-        Updater.host = null;
         release();
         if (tts != null) tts.shutdown();
         super.handleOnDestroy();
