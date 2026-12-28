@@ -1,5 +1,5 @@
-# Připravené pro příští verzi (větev priste, nevydáno)
-Vydává se najednou, až to uživatel řekne: sloučit do main a ručně spustit „Sestavit Úkolix“.
+# Vydáno 28. 12. 2026
+Další úpravy se zase sbírají ve větvi priste a vydají se najednou, až to uživatel řekne.
 - Popis v náhledu při diktování (jeden i víc úkolů), dlouhý přepis se zmenší.
 - Každá skupina má svou barvu (štítek, záložky, nadpisy sloupců) a jde změnit ve Skupinách.
 - Náhled před uložením jde celý upravit ručně: název, popis, skupina, priorita, termín, upozornění, kalendář, opakování. U víc úkolů jde některý vynechat.
