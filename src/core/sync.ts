@@ -93,7 +93,7 @@ export function context(extra: { pending?: Action[]; current?: number } = {}, li
 export async function ask(body: { text?: string; alt?: string; audio?: string; mime?: string; context: unknown }): Promise<{ text: string; actions: Action[] | null; error?: string } | null> {
   if (!db || !navigator.onLine) return null;
   try {
-    const stop = new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), body.audio ? 25_000 : 9_000));
+    const stop = new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), body.audio ? 28_000 : 18_000));
     const { data, error } = await Promise.race([db.functions.invoke('porozumet', { body }), stop]);
     if (error) { let m = ''; try { m = (await (error as any).context.json()).error; } catch { /* nic */ } return body.audio ? { text: '', actions: null, error: m || 'Přepis řeči teď nefunguje.' } : null; }
     return data;
