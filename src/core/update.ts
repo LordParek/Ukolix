@@ -19,10 +19,9 @@ export async function checkUpdate(force = false): Promise<void> {
   if (DESKTOP) return window.ukolix!.checkUpdate();
   if (!ANDROID) return;
   try {
-    const r = await fetch('https://api.github.com/repos/LordParek/Ukolix/releases/latest', { cache: 'no-store' }); if (!r.ok) throw new Error(String(r.status));
-    const j = await r.json() as { tag_name: string; assets: { name: string }[] };
-    if (build(j.tag_name) > build(mine) && j.assets.some((a) => a.name === 'Ukolix-Android.apk')) set({ state: 'ready', version: j.tag_name.slice(1), hint: now.hint, error: now.error }); else set({ state: 'none' });
-  } catch { if (force) set({ state: 'error', error: 'Nejde zjistit, jestli je nová verze. Zkontrolujte internet.' }); }
+    const { tag } = await native.latest();
+    if (build(tag) > build(mine)) set({ state: 'ready', version: tag.slice(1), hint: now.hint, error: now.error }); else set({ state: 'none' });
+  } catch { last = 0; if (force) set({ state: 'error', error: 'Nejde zjistit, jestli je nová verze. Zkontrolujte internet.' }); }
 }
 export async function installUpdate(): Promise<void> {
   const version = now.version; set({ state: 'installing', version });

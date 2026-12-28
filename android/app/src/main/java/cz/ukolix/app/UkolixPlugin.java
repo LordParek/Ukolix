@@ -410,6 +410,25 @@ public class UkolixPlugin extends Plugin {
     }
 
     // ---- aktualizace
+    /** Nejnovější verze podle přesměrování na GitHubu. Na rozdíl od jeho rozhraní nemá limit dotazů. */
+    @PluginMethod
+    public void latest(PluginCall call) {
+        new Thread(() -> {
+            try {
+                java.net.HttpURLConnection http = (java.net.HttpURLConnection) new java.net.URL("https://github.com/LordParek/Ukolix/releases/latest").openConnection();
+                http.setInstanceFollowRedirects(false);
+                http.setConnectTimeout(15000);
+                http.setReadTimeout(15000);
+                String to = http.getHeaderField("Location");
+                http.disconnect();
+                if (to == null || !to.matches(".*/releases/tag/v\\d+\\.\\d+\\.\\d+")) throw new java.io.IOException("Bez verze");
+                call.resolve(new JSObject().put("tag", to.substring(to.lastIndexOf('/') + 1)));
+            } catch (Exception e) {
+                call.reject("Nejde zjistit nová verze.", e);
+            }
+        }).start();
+    }
+
     @PluginMethod
     public void update(PluginCall call) {
         String tag = call.getString("tag", "");
