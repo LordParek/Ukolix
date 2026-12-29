@@ -76,8 +76,8 @@ function Login() {
 
 export default function App() {
   const s = useStore(), wide = useWide(), quick = location.hash.startsWith('#rychle'), [at, setAt] = useState<string | null>(null), [round, setRound] = useState(0);
-  const dropped = useRef<File | null>(null);
-  const go: Go = useCallback((to) => { if (location.hash.startsWith('#rychle') && to) { window.ukolix?.openMain(to); window.ukolix?.hideQuick(); return; } if (to === 'sdilenafotka') { void sharedPhoto().then((f) => { dropped.current = f; setAt(f ? 'foto/vlozena/' + Date.now() : 'foto'); }); return; } setAt(to); }, []), close = useCallback(() => { setAt(null); }, []), hide = useCallback(() => window.ukolix?.hideQuick(), []);
+  const dropped = useRef<File | null>(null), sharedAt = useRef(0);
+  const go: Go = useCallback((to) => { if (location.hash.startsWith('#rychle') && to) { window.ukolix?.openMain(to); window.ukolix?.hideQuick(); return; } if (to === 'sdilenafotka') { if (Date.now() - sharedAt.current < 3000) return; sharedAt.current = Date.now(); /* Android ohlásí totéž otevření dvakrát */ void sharedPhoto().then((f) => { dropped.current = f; setAt(f ? 'foto/vlozena/' + Date.now() : 'foto'); }); return; } setAt(to); }, []), close = useCallback(() => { setAt(null); }, []), hide = useCallback(() => window.ukolix?.hideQuick(), []);
   useEffect(() => { start().then(startDevice); if (!quick) startUpdates(); const off = subscribe(refreshDevice); return off; }, []);
   useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), f = () => { const dark = s.settings.theme === 'dark' || (s.settings.theme === 'auto' && m.matches); document.documentElement.classList.toggle('dark', dark); if (ANDROID) native.bars({ dark }).catch(() => {}); }; f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [s.settings.theme]);
   useEffect(() => { if (quick) return; const take = (f: File | null) => { if (!f || !get().user) return false; dropped.current = f; setAt('foto/vlozena/' + Date.now()); return true; };
