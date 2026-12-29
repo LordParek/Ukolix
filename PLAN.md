@@ -1,4 +1,5 @@
 # Připravené pro příští verzi (větev priste, nevydáno)
+- Nápověda při diktování (hint.tsx), jde skrýt a zapamatuje si to.
 - Android: výměna obsahu bez instalace (Content.java, Ukolix-Obsah.zip podepsaný klíčem aplikace, verze.json s otiskem části v telefonu). Když se změní cokoli v android/ nebo doplňky Capacitoru, otisk nesedí a nabídne se běžná instalace. Vadný obsah se sám vrátí.
 
 # Vydáno 29. 12. 2026

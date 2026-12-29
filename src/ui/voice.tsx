@@ -6,6 +6,7 @@ import { ask, context, toText, wake } from '../core/sync';
 import { addDays, dateLabel, iso, plural, remindLabel, repeatLabel, tasksWord, time, whenLabel } from '../core/dates';
 import { PRIO, type Action, type Task } from '../core/types';
 import { AddEdit } from './edit';
+import { Hint } from './hint';
 import { GroupTag, Icon, Seg, Sheet, type Go } from './bits';
 
 export async function understand(text: string, extra: { pending?: Action[]; current?: number } = {}, list = numbered(), given?: Action[] | null): Promise<Action[]> {
@@ -93,6 +94,7 @@ export function Dictate({ close, go, group = null, quick, shared }: { shared?: s
       <fieldset disabled={phase === 'think'} onFocusCapture={handEdit} onChangeCapture={handEdit} onPointerDownCapture={handEdit}>{one ? <AddEdit t={one} a={adds[0]} set={(p) => fix(0, p)} /> : rows.map((t, i) => at === i ? <div className="card" key={i} style={{ margin: '8px 0' }}><AddEdit t={t} a={adds[i]} set={(p) => fix(i, p)} /><div className="row sp"><button className="link red" onClick={() => { setPending(adds.filter((_, j) => j !== i)); setAt(-1); }}>Tenhle neukládat</button><button className="link" onClick={() => setAt(-1)}>Hotovo</button></div></div>
         : <button className="line" key={i} onClick={() => setAt(i)}><span style={{ textAlign: 'left', minWidth: 0 }}><b style={{ textAlign: 'left' }}>{t.title}</b>{t.note && <span className="mut small" style={{ display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.note}</span>}</span><span style={{ textAlign: 'right', flex: 'none', maxWidth: '45%' }}><GroupTag id={t.group_id} /><span className="mut small" style={{ display: 'block' }}>{whenLabel(t, today)}</span></span></button>)}</fieldset></div>}
     {adds.length > 0 && phase !== 'end' && <><button className="btn" onClick={save}>{adds.length === 1 ? 'Uložit úkol' : `Uložit ${tasksWord(adds.length)}`}</button><p className="mut small" style={{ textAlign: 'center' }}>Stačí říct „ulož“. Opravíte to taky hlasem, třeba „ne, až v pátek“.</p></>}
+    {!shared && !deleting && (phase === 'listen' || phase === 'wait') && adds.length < 2 && <Hint text={text} a={adds[0]} />}
     {deleting && phase !== 'end' && <div className="two"><button className="btn" onClick={() => { ear.current?.cancel(); answerDelete(true); finishUp(0); }}>Ano, smazat</button><button className="btn alt" onClick={() => { ear.current?.cancel(); answerDelete(false); finishUp(0); }}>Ne</button></div>}
     {!adds.length && !deleting && phase === 'wait' && <form onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { const v = edit; setEdit(''); take(v); } }}><input className="in" value={edit} onChange={(e) => setEdit(e.target.value)} placeholder="Nebo to napište a dejte Enter" aria-label="Napsat úkol nebo příkaz" /></form>}
   </>;

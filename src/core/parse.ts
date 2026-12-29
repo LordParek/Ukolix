@@ -122,6 +122,11 @@ const FILL = /^(a |tak )?(dej|pridej|zapis|hod|napis|je|bude|at|to|mi|prosim|jes
 const verb = (s: string) => { const q = norm(s).replace(/^(a|taky|jeste|pak|potom) /, '').split(/\s+/)[0]; return /^[a-z]{2,}t(i|se)?$/.test(q) && !/^(let|chut|byt|svet|kabat|salat|test|dort|sport|ctvrt|rohlikat)$/.test(q); };
 const cap = (s: string) => s && s[0].toUpperCase() + s.slice(1);
 
+/** Co z nového úkolu už ve větě zaznělo. Jen pro odškrtávání v nápovědě, úkol z toho nevzniká. */
+export function heard(text: string, groups: string[], now = new Date()) {
+  const t = norm(text), a = t.trim().includes(' ') ? parse(text, { now, groups, tasks: [] }).find((x) => x.type === 'add') : undefined, has = (r: RegExp) => r.test(t);
+  return { title: !!a?.title, when: !!(a?.date || a?.time), group: !!a?.group || has(/\bskupin/), priority: !!a?.priority || has(/dulezit|nalehav|spech|urgent|priorit/), remind: typeof a?.remind === 'number' || has(/\bpredem\b|upozorn|pripomen/), note: !!a?.note || has(/\bpopis|poznamk/), repeat: (!!a?.repeat && a.repeat !== 'none') || has(/\bkazd/), calendar: !!a?.calendar || has(/kalend/) };
+}
 export function parseAdd(text: string, ctx: Ctx): Action[] {
   const clean = text.replace(/^\s*(prosím\s+)?(přidej|zapiš|napiš|připomeň|přidat)( mi)?( prosím)?( nový)?( úkol(y)?)?[:,]?\s+/i, (m) => (/^\s*přidat\s+\S+\s*$/i.test(text) ? m : ''));
   const out: Action[] = [];

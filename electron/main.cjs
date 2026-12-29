@@ -20,7 +20,7 @@ function main(hidden) {
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
 }
 function quickWindow() {
-  quick = new BrowserWindow(options({ width: 640, height: 600, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, title: 'Úkolix, diktování' })); guard(quick);
+  quick = new BrowserWindow(options({ width: 640, height: 680, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, title: 'Úkolix, diktování' })); guard(quick);
   quick.loadURL('app://ukolix/index.html#rychle'); quick.on('close', (e) => { if (!quitting) { e.preventDefault(); quick.hide(); } });
 }
 function show(go) { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); if (go) win.webContents.send('go', go); }
