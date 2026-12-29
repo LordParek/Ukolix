@@ -1,0 +1,28 @@
+name: Zkouška widgetu
+on: { push: { branches: [zkouska-widget] } }
+permissions: { contents: read }
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: npm run android
+        env: { VITE_LOCAL: 1 }
+      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon -q && cp app/build/outputs/apk/debug/app-debug.apk ../nova.apk
+      - name: Emulátor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          IMG="system-images;android-35;google_apis;x86_64"; yes | sdkmanager --licenses >/dev/null || true; sdkmanager emulator "$IMG" >/dev/null
+          echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force
+          CFG=$(find ~/.android ~/.config "$HOME" -name config.ini -path '*t.avd*' 2>/dev/null | head -1); echo "CFG $CFG"; sed -i '/disk.dataPartition.size/d' "$CFG"; echo 'disk.dataPartition.size=3G' >> "$CFG"; export ANDROID_AVD_HOME=$(dirname "$(dirname "$CFG")"); emulator -accel-check || true; df -h / | tail -1
+          (nohup emulator -avd t -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 >emu.log 2>&1 &)
+          timeout 150 adb wait-for-device || { echo EMU; tail -30 emu.log; exit 1; }; until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done; sleep 15
+          bash zkouska-widget.sh
