@@ -1,4 +1,5 @@
 # Připravené pro příští verzi (větev priste, nevydáno)
+- Nový vzhled Klid (uživatel vybral z pěti návrhů): černobílý základ, červený mikrofon, písmo Instrument Sans, řádky bez karet, dnešek podle části dne, kroužek s počtem. Uložit zelené, Dokončeno modré. Ikona: ikony/kresli.py, nasazená varianta A.
 - Nápověda při diktování (hint.tsx), jde skrýt a zapamatuje si to.
 - Android: výměna obsahu bez instalace (Content.java, Ukolix-Obsah.zip podepsaný klíčem aplikace, verze.json s otiskem části v telefonu). Když se změní cokoli v android/ nebo doplňky Capacitoru, otisk nesedí a nabídne se běžná instalace. Vadný obsah se sám vrátí.
 

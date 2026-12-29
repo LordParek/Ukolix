@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, nativeImage, protocol, net, session, screen, shell, utilityProcess } = require('electron');
+const { nativeTheme, app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, nativeImage, protocol, net, session, screen, shell, utilityProcess } = require('electron');
 const path = require('node:path'), { pathToFileURL } = require('node:url');
 const DIST = path.join(__dirname, '..', 'dist'), ICON = path.join(__dirname, 'icon.png'), KEYS = [['Control+Space', 'Ctrl + mezerník'], ['Control+Shift+Space', 'Ctrl + Shift + mezerník'], ['Control+Alt+U', 'Ctrl + Alt + U']], OPEN = ['Control+Shift+Space', 'Control+Alt+U']; // Ctrl + Alt + mezerník má Claude
 const GOOD = /^(?=(Control|Alt|F\d))((Control|Alt|Shift)\+)*([A-Z0-9]|Space|F([1-9]|1[0-2]))$/, COMMON = /^(Control|Alt)\+[A-Z0-9]$/, nice = (k) => k.replace('Control', 'Ctrl').replace('Space', 'mezerník').replaceAll('+', ' + ');
@@ -12,7 +12,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 app.setAppUserModelId('cz.ukolix.app');
 app.on('second-instance', () => show());
 
-const options = (extra) => ({ icon: ICON, backgroundColor: '#F3F6F7', autoHideMenuBar: true, show: false, ...extra, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, additionalArguments: ['--zkratka=' + shortcut, '--verze=' + app.getVersion()] } });
+const options = (extra) => ({ icon: ICON, backgroundColor: nativeTheme.shouldUseDarkColors ? '#151619' : '#FFFFFF', autoHideMenuBar: true, show: false, ...extra, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, additionalArguments: ['--zkratka=' + shortcut, '--verze=' + app.getVersion()] } });
 function guard(w) { w.webContents.setWindowOpenHandler(({ url }) => { if (/^(https|webcal):\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; }); w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://ukolix/')) { e.preventDefault(); if (/^webcal:\/\//.test(url)) shell.openExternal(url); } }); }
 function main(hidden) {
   win = new BrowserWindow(options({ width: 1280, height: 860, minWidth: 380, minHeight: 560, title: 'Úkolix' })); guard(win);
