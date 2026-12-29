@@ -89,6 +89,12 @@ export function context(extra: { pending?: Action[]; current?: number } = {}, li
   const now = new Date(), today = iso(now), t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   return { dnes: today, den: SHORT[weekday(today)], cas: t, groups: groupsOf().map((g) => g.name), slovnik: get().settings.words ?? [], ukoly: list.map((x, i) => ({ task: i + 1, title: x.title, group: x.group_id ? get().groups[x.group_id]?.name : null, date: x.due_date, time: x.due_time })), ...extra };
 }
+/** Adresa, přes kterou se k úkolům dostane Claude, ChatGPT nebo Gemini. */
+export async function assistant(typ: 'stav' | 'novy' | 'zrusit'): Promise<{ ma: boolean; pouzito?: string | null; url?: string }> {
+  if (!db) throw new Error('Ve zkušební verzi propojení nejde.'); if (!navigator.onLine) throw new Error('Teď nejde internet, zkuste to později.');
+  const { data, error } = await db.functions.invoke('ai', { body: { typ } }); if (error) throw new Error('Server teď neodpovídá, zkuste to za chvíli.');
+  return { ...data, url: data.klic && `${SUPABASE_URL}/functions/v1/ai/${data.klic}` };
+}
 /** Umělá inteligence v cloudu. Když není k dispozici, vrátí null a větu rozebere aplikace sama. */
 export async function ask(body: { text?: string; alt?: string; audio?: string; mime?: string; context: unknown }): Promise<{ text: string; actions: Action[] | null; error?: string } | null> {
   const known = fixesFor(body.text ?? body.alt ?? ''); if (known.length) body = { ...body, context: { ...(body.context as object), priklady: known } };

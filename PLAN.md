@@ -1,3 +1,7 @@
+# Připravené pro příští verzi (větev priste, nevydáno)
+- Napojení na Claude, ChatGPT a Gemini: serverová funkce ai (protokol MCP, tajná adresa …/ai/<klíč>, v databázi jen otisk, jedna na člověka). V Nastavení část Claude, ChatGPT a Gemini. Umí vypsat, přidat, upravit, dokončit, vrátit a smazat úkol. Claude i zdarma, ChatGPT jen placený a možná jen čtení, Gemini v Evropě nejisté.
+- Zatím jen v aplikaci: připomínku k úkolu od asistenta si telefon nastaví, až se Úkolix v telefonu otevře.
+
 # Vydáno 29. 12. 2026 odpoledne
 - Nový vzhled Klid (uživatel vybral z pěti návrhů): černobílý základ, červený mikrofon, písmo Instrument Sans, řádky bez karet, dnešek podle části dne, kroužek s počtem. Uložit zelené, Dokončeno modré. Ikona: ikony/kresli.py, nasazená varianta D (Ú, kde čárku tvoří červený mikrofon).
 - Nápověda při diktování (hint.tsx), jde skrýt a zapamatuje si to.

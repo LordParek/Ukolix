@@ -5,7 +5,7 @@ import { norm, parse } from '../core/parse';
 import { addDays, DAYS, iso, remindLabel, repeatLabel, SHORT, tasksWord, weekday, whenLabel } from '../core/dates';
 import { addGroup, active, alive, change, commitAdds, doneThisWeek, editGroup, get, groupHue, groupName, groupsOf, isShared, learn, LOOSE, loose, moveGroup, partners, patch, saveSettings, say, toggle, useStore } from '../core/store';
 import { checkUpdate, current, installUpdate, updateText, useNews, useUpdate, version } from '../core/update';
-import { db, invite, join, leave, signOut } from '../core/sync';
+import { assistant, db, invite, join, leave, signOut } from '../core/sync';
 import { PRIO, type Action, type Freq, type Task } from '../core/types';
 import { GroupTag, Grow, HUES, Icon, NewsList, num, opt, Phones, REMIND, Seg, Sheet, Switch, Tick, type Go } from './bits';
 
@@ -83,6 +83,21 @@ export function Groups({ close }: { close: () => void }) {
 function SpeechPack() {
   const [n, setN] = useState<number | null>(null), [msg, setMsg] = useState(''); useEffect(() => window.ukolix!.onProgress((x) => setN(x)), []);
   return <><p className="mut small" style={{ marginTop: 6 }}>Řeč se přepisuje přímo v počítači. Čeština se jednou stáhne, má asi 670 MB. Model NVIDIA Parakeet, licence CC BY 4.0.</p><button className="link" onClick={async () => { setMsg('Připravuji'); const r = await window.ukolix!.transcribe(null); setMsg(r.error ?? 'Čeština je připravená.'); setN(null); }}>{n !== null && n < 1 ? `Stahuji ${Math.round(n * 100)} %` : msg || 'Připravit češtinu'}</button></>;
+}
+/** Úkoly přímo v Claudovi, ChatGPT nebo Gemini. Adresa je tajná, ukáže se jen při vytvoření. */
+function Assistants() {
+  const [on, setOn] = useState<{ ma: boolean; pouzito?: string | null } | null>(null), [url, setUrl] = useState(''), [copied, setCopied] = useState(false), [sure, setSure] = useState(false), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { assistant('stav').then(setOn).catch(() => {}); }, []);
+  const copy = async (u: string) => { try { await navigator.clipboard.writeText(u); setCopied(true); } catch { setCopied(false); } };
+  const run = async (typ: 'novy' | 'zrusit') => { setBusy(true); setMsg(''); setSure(false); try { const r = await assistant(typ); setOn(r); setUrl(r.url ?? ''); setCopied(false); if (r.url) await copy(r.url); } catch (e) { setMsg((e as Error).message); } setBusy(false); };
+  if (!on) return null;
+  return <section className="card stack" style={{ gap: 10 }}><h2 className="h3">Claude, ChatGPT a Gemini</h2><p className="mut small">Zeptáte se přímo tam, třeba „co mám dnes v Úkolixu“, nebo řeknete „přidej úkol“.</p>
+    {url ? <><p className="small" role="status" style={{ fontWeight: 600 }}>{copied ? 'Adresa je zkopírovaná.' : 'Adresa je hotová, zkopírujte si ji.'}</p><input className="in" readOnly aria-label="Adresa pro propojení" value={url} onFocus={(e) => e.target.select()} /><button className="btn" onClick={() => copy(url)}>{copied ? 'Zkopírovat znovu' : 'Zkopírovat adresu'}</button>
+        <p className="small">V Claudovi na počítači otevřete Nastavení, Konektory a Přidat vlastní konektor. Jako název napište Úkolix a vložte adresu.</p><p className="small red">Kdo adresu má, vidí a mění vaše úkoly. Nikomu ji neposílejte.</p></>
+      : on.ma ? <><p className="small" role="status" style={{ fontWeight: 600 }}>{on.pouzito ? 'Propojeno.' : 'Adresa je vytvořená, zatím ji nikdo nepoužil.'}</p><button className="link" disabled={busy} onClick={() => (sure ? run('novy') : setSure(true))}>{sure ? 'Stará adresa přestane platit. Opravdu vytvořit novou?' : 'Vytvořit novou adresu'}</button></>
+      : <button className="btn" disabled={busy} onClick={() => run('novy')}>Vytvořit adresu</button>}
+    {on.ma && <button className="link" disabled={busy} onClick={() => run('zrusit')}>Zrušit propojení</button>}
+    {msg && <p className="small red" role="alert">{msg}</p>}</section>;
 }
 /** Kalendáře přes účet: Google přihlášením, iPhone a ostatní odběrem. Platí pro všechna zařízení. */
 function Calendar() {
@@ -177,6 +192,7 @@ export function Settings({ close, go }: { close: () => void; go: Go }) {
     <Loose go={go} />
     <Words />
     <Calendar />
+    <Assistants />
     {DESKTOP && <section className="card"><h2 className="h3">Klávesové zkratky</h2><p className="mut small" style={{ marginTop: 6 }}>Fungují kdekoli ve Windows.</p><div className="line"><span className="mut">Diktovat úkol</span><b>{window.ukolix!.shortcut}</b></div><OpenKey /><SpeechPack /></section>}
     <Version />
     <button className="btn alt" onClick={() => go('skupiny')}>Skupiny, pořadí a sdílení</button>

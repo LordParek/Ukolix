@@ -195,3 +195,15 @@ revoke all on public.widget_keys from public, anon, authenticated;
 grant select, insert, delete on public.widget_keys to service_role;
 grant select, insert, update on public.tasks to service_role;
 grant select on public.groups to service_role;
+
+-- Adresa pro asistenty (Claude, ChatGPT, Gemini). Každý má nejvýš jednu a ukládá se jen její otisk.
+create table if not exists public.ai_keys (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  hash text not null unique,
+  created_at timestamptz not null default now(),
+  used_at timestamptz
+);
+alter table public.ai_keys enable row level security;
+revoke all on public.ai_keys from public, anon, authenticated;
+grant select, insert, update, delete on public.ai_keys to service_role;
+grant select on public.user_settings to service_role;
