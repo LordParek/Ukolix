@@ -23,6 +23,7 @@ def reach(name):
         if a>250 and b<2200 and b-a>60: return True
         sh('input','swipe','540','1700','540','1150','500'); time.sleep(1)
     print('LOG nedosaženo',name); return False
-time.sleep(14); tap('Nastavení',wait=20); time.sleep(2); reach('Přidat dlaždici'); tap('Přidat dlaždici'); time.sleep(4); shot('1'); tap('Add tile','ADD TILE',wait=5); time.sleep(2); shot('2')
-reach('Zálohovat teď'); tap('Zálohovat teď'); time.sleep(4); shot('3'); tap('Zálohovat teď'); time.sleep(4); print('LOG soubory',sh('ls','-l','/sdcard/Download/Ukolix/').replace(chr(10),' | ')); print('LOG obsah',sh('head','-c','120','/sdcard/Download/Ukolix/'+(sh('ls','/sdcard/Download/Ukolix/').split(chr(10)) or [''])[0].replace(' ','\\ ')).replace(chr(10),' '))
-tap('Obnovit ze zálohy'); time.sleep(5); shot('4'); shot('5'); shot('6')
+
+time.sleep(14); tap('Nastavení',wait=20); time.sleep(2); reach('Zálohovat teď'); time.sleep(3); tap('Přidat dlaždici'); time.sleep(4); shot('1'); tap('Add tile','ADD TILE','Add',wait=5); time.sleep(3); shot('2')
+time.sleep(2); tap('Zálohovat teď'); time.sleep(4); tap('Zálohovat teď'); time.sleep(4); shot('3'); print('LOG soubory',sh('ls','-l','/sdcard/Download/Ukolix/').replace(chr(10),' | ')); print('LOG obsah',sh('cat','/sdcard/Download/Ukolix/*.json').replace(chr(10),' ')[:150])
+tap('Obnovit ze zálohy'); time.sleep(5); shot('4'); tap('Ukolix-zaloha-2026-12-29.json',wait=8); time.sleep(4); shot('5'); shot('6')
