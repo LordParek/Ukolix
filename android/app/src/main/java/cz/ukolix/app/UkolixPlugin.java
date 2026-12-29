@@ -428,6 +428,20 @@ public class UkolixPlugin extends Plugin {
     }
 
     /** Vysune klávesnici k políčku, které si stránka právě vybrala. */
+    /** Pruhy nahoře a dole mají stejnou barvu jako aplikace, i když si člověk vybere jiný vzhled než telefon. */
+    @PluginMethod
+    public void bars(PluginCall call) {
+        boolean dark = Boolean.TRUE.equals(call.getBoolean("dark", false));
+        getActivity().runOnUiThread(() -> {
+            android.view.Window w = getActivity().getWindow();
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(dark ? 0xFF151619 : 0xFFFFFFFF));
+            androidx.core.view.WindowInsetsControllerCompat c = androidx.core.view.WindowCompat.getInsetsController(w, w.getDecorView());
+            c.setAppearanceLightStatusBars(!dark);
+            c.setAppearanceLightNavigationBars(!dark);
+            call.resolve();
+        });
+    }
+
     @PluginMethod
     public void keyboard(PluginCall call) {
         getActivity().runOnUiThread(() -> {
