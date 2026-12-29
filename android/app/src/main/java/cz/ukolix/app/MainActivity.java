@@ -34,6 +34,7 @@ public class MainActivity extends BridgeActivity {
                 out.write(part, 0, n);
             }
         } catch (Exception e) {
+            android.util.Log.w("Ukolix", "sdílená fotka: " + e.getClass().getSimpleName());
             to.delete();
         }
         return new Intent(Intent.ACTION_VIEW, Uri.parse("ukolix://sdilenafotka"));
