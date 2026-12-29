@@ -24,6 +24,18 @@ def reach(name):
         sh('input','swipe','540','1700','540','1150','500'); time.sleep(1)
     print('LOG nedosaženo',name); return False
 
-time.sleep(14); tap('Nastavení',wait=20); time.sleep(2); reach('Zálohovat teď'); time.sleep(3); tap('Přidat dlaždici'); time.sleep(4); shot('1'); tap('Add tile','ADD TILE','Add',wait=5); time.sleep(3); shot('2')
-time.sleep(2); tap('Zálohovat teď'); time.sleep(4); tap('Zálohovat teď'); time.sleep(4); shot('3'); print('LOG soubory',sh('ls','-l','/sdcard/Download/Ukolix/').replace(chr(10),' | ')); print('LOG obsah',sh('cat','/sdcard/Download/Ukolix/*.json').replace(chr(10),' ')[:150])
-tap('Obnovit ze zálohy'); time.sleep(5); shot('4'); tap('Ukolix-zaloha-2026-12-29.json',wait=8); time.sleep(4); shot('5'); shot('6')
+
+def press(name,done):
+    for _ in range(10):
+        a=top(name); time.sleep(2); b=top(name)
+        if a==b and 250<a[0] and a[1]<2150 and a[1]-a[0]>60:
+            sh('input','tap','540',str((a[0]+a[1])//2)); time.sleep(4)
+            if done(): print('LOG hotovo',name,a); return True
+        sh('input','swipe','540','1700','540','1300','600'); time.sleep(2)
+    print('LOG nejde',name,top(name)); return False
+def ui(): sh('uiautomator','dump','/sdcard/u.xml'); return sh('cat','/sdcard/u.xml')
+files=lambda: sh('ls','/sdcard/Download/Ukolix/')
+time.sleep(14); tap('Nastavení',wait=20); time.sleep(3)
+press('Přidat dlaždici',lambda: 'package="com.android.systemui"' in ui()); shot('1'); print('LOG okno',re.findall(r'text="([^"]+)"',ui())[:8]); tap('Add tile','ADD TILE','Add',wait=5); time.sleep(3); shot('2')
+press('Zálohovat teď',lambda: '.json' in files()); tap('Zálohovat teď'); time.sleep(4); shot('3'); print('LOG soubory',files().replace(chr(10),' | '))
+press('Obnovit ze zálohy',lambda: 'documentsui' in ui()); shot('4'); tap('Ukolix-zaloha-2026-12-29.json',wait=8); time.sleep(4); shot('5'); shot('6')
