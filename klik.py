@@ -14,15 +14,15 @@ def shot(n): open(f'snimky/{n}.png','wb').write(subprocess.run(['adb','exec-out'
 
 T='cz.ukolix.app/cz.ukolix.app.DictateTile'
 def st(): return sh('dumpsys','activity','activities').count('ukolix')
-time.sleep(12)
-sh('input','keyevent','HOME'); time.sleep(2); print('LOG pridani',sh('cmd','statusbar','add-tile',T)); time.sleep(3); sh('cmd','statusbar','expand-settings'); time.sleep(4); shot('1')
-print('LOG klik dlazdice',sh('cmd','statusbar','click-tile',T)); time.sleep(12); shot('2'); sh('input','keyevent','BACK'); time.sleep(2)
-sh('input','keyevent','BACK'); time.sleep(1); sh('am','start','-n','cz.ukolix.app/.MainActivity'); time.sleep(5)
-tap('Vysypat hlavu',wait=20); time.sleep(6); shot('3'); tap('Hotovo, roztřídit',wait=8); time.sleep(3); shot('4'); tap('Zavřít',wait=5); time.sleep(1)
-tap('Nastavení',wait=10); time.sleep(2)
-for _ in range(12):
-    x=sh('uiautomator','dump','/sdcard/u.xml'); x=sh('cat','/sdcard/u.xml')
-    if 'Zálohovat teď' in x and re.search(r'text="Zálohovat teď"[^>]*bounds="\[\d+,(\d+)\]',x) and int(re.search(r'text="Zálohovat teď"[^>]*bounds="\[\d+,(\d+)\]',x)[1])<2100: break
-    sh('input','swipe','540','1800','540','900','300'); time.sleep(1)
-tap('Zálohovat teď',wait=8); time.sleep(4); shot('5'); print('LOG soubory',sh('ls','-l','/sdcard/Download/Ukolix/').replace(chr(10),' | '))
-tap('Přidat dlaždici',wait=4); time.sleep(3); shot('6')
+
+def top(name):
+    sh('uiautomator','dump','/sdcard/u.xml'); x=sh('cat','/sdcard/u.xml'); m=re.search(r'text="'+name+r'"[^>]*bounds="\[\d+,(\d+)\]\[\d+,(\d+)\]',x); return (int(m[1]),int(m[2])) if m else (0,0)
+def reach(name):
+    for _ in range(40):
+        a,b=top(name)
+        if a>250 and b<2200 and b-a>60: return True
+        sh('input','swipe','540','1700','540','1150','500'); time.sleep(1)
+    print('LOG nedosaženo',name); return False
+time.sleep(14); tap('Nastavení',wait=20); time.sleep(2); reach('Přidat dlaždici'); tap('Přidat dlaždici'); time.sleep(4); shot('1'); tap('Add tile','ADD TILE',wait=5); time.sleep(2); shot('2')
+reach('Zálohovat teď'); tap('Zálohovat teď'); time.sleep(4); shot('3'); tap('Zálohovat teď'); time.sleep(4); print('LOG soubory',sh('ls','-l','/sdcard/Download/Ukolix/').replace(chr(10),' | ')); print('LOG obsah',sh('head','-c','120','/sdcard/Download/Ukolix/'+(sh('ls','/sdcard/Download/Ukolix/').split(chr(10)) or [''])[0].replace(' ','\\ ')).replace(chr(10),' '))
+tap('Obnovit ze zálohy'); time.sleep(5); shot('4'); shot('5'); shot('6')
