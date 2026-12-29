@@ -469,11 +469,15 @@ public class UkolixPlugin extends Plugin {
                 v.put("mime_type", "application/json");
                 v.put("relative_path", "Download/Ukolix/");
                 v.put("is_pending", 1);
-                Uri to = r.insert(all, v);
-                try (java.io.OutputStream o = r.openOutputStream(to)) {
+                Uri had = null; // druhá záloha za den přepíše tu první
+                try (Cursor c = r.query(all, new String[] { "_id" }, "relative_path = ? AND _display_name = ?", new String[] { "Download/Ukolix/", name }, null)) {
+                    if (c != null && c.moveToFirst()) had = ContentUris.withAppendedId(all, c.getLong(0));
+                }
+                Uri to = had != null ? had : r.insert(all, v);
+                try (java.io.OutputStream o = r.openOutputStream(to, "wt")) {
                     o.write(data);
                 } catch (Exception e) {
-                    r.delete(to, null, null);
+                    if (had == null) r.delete(to, null, null);
                     throw e;
                 }
                 ContentValues done = new ContentValues();
