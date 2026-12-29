@@ -428,6 +428,27 @@ public class UkolixPlugin extends Plugin {
     }
 
     /** Vysune klávesnici k políčku, které si stránka právě vybrala. */
+    static final String SHARED_PHOTO = "sdilena-fotka";
+
+    /** Vydá sdílenou fotku jednou a hned ji smaže. */
+    @PluginMethod
+    public void sharedPhoto(PluginCall call) {
+        new Thread(() -> {
+            java.io.File f = new java.io.File(getContext().getCacheDir(), SHARED_PHOTO);
+            JSObject out = new JSObject();
+            try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+                java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
+                byte[] part = new byte[65536];
+                for (int n; (n = in.read(part)) > 0; ) all.write(part, 0, n);
+                out.put("data", android.util.Base64.encodeToString(all.toByteArray(), android.util.Base64.NO_WRAP));
+            } catch (Exception e) {
+                out.put("data", "");
+            }
+            f.delete();
+            call.resolve(out);
+        }).start();
+    }
+
     /** Pruhy nahoře a dole mají stejnou barvu jako aplikace, i když si člověk vybere jiný vzhled než telefon. */
     @PluginMethod
     public void bars(PluginCall call) {

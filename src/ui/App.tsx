@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { ANDROID, native, react, refreshDevice, startDevice, takeWidgetTicks } from '../core/device';
+import { ANDROID, native, react, refreshDevice, sharedPhoto, startDevice, takeWidgetTicks } from '../core/device';
 import { bucket, iso, tasksWord, whenLabel, type Bucket } from '../core/dates';
 import { active, addGroup, alive, get, groupName, groupsOf, inGroup, isShared, moveGroup, NONE, partners, saveSettings, sorted, subscribe, toggle, useStore } from '../core/store';
 import { startUpdates } from '../core/update';
@@ -76,10 +76,10 @@ function Login() {
 
 export default function App() {
   const s = useStore(), wide = useWide(), quick = location.hash.startsWith('#rychle'), [at, setAt] = useState<string | null>(null), [round, setRound] = useState(0);
-  const go: Go = useCallback((to) => { if (location.hash.startsWith('#rychle') && to) { window.ukolix?.openMain(to); window.ukolix?.hideQuick(); return; } setAt(to); }, []), close = useCallback(() => { setAt(null); }, []), hide = useCallback(() => window.ukolix?.hideQuick(), []);
+  const dropped = useRef<File | null>(null);
+  const go: Go = useCallback((to) => { if (location.hash.startsWith('#rychle') && to) { window.ukolix?.openMain(to); window.ukolix?.hideQuick(); return; } if (to === 'sdilenafotka') { void sharedPhoto().then((f) => { dropped.current = f; setAt(f ? 'foto/vlozena/' + Date.now() : 'foto'); }); return; } setAt(to); }, []), close = useCallback(() => { setAt(null); }, []), hide = useCallback(() => window.ukolix?.hideQuick(), []);
   useEffect(() => { start().then(startDevice); if (!quick) startUpdates(); const off = subscribe(refreshDevice); return off; }, []);
   useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), f = () => { const dark = s.settings.theme === 'dark' || (s.settings.theme === 'auto' && m.matches); document.documentElement.classList.toggle('dark', dark); if (ANDROID) native.bars({ dark }).catch(() => {}); }; f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [s.settings.theme]);
-  const dropped = useRef<File | null>(null);
   useEffect(() => { if (quick) return; const take = (f: File | null) => { if (!f || !get().user) return false; dropped.current = f; setAt('foto/vlozena/' + Date.now()); return true; };
     const paste = (e: ClipboardEvent) => { if (take(imageFrom(e.clipboardData))) e.preventDefault(); }, over = (e: DragEvent) => e.preventDefault(), drop = (e: DragEvent) => { e.preventDefault(); take(imageFrom(e.dataTransfer)); };
     addEventListener('paste', paste); addEventListener('dragover', over); addEventListener('drop', drop); return () => { removeEventListener('paste', paste); removeEventListener('dragover', over); removeEventListener('drop', drop); }; }, [quick]);

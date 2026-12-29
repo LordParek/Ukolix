@@ -13,7 +13,7 @@ interface Native {
   listen(o: { language: string }): Promise<void>; stopListening(): Promise<void>; cancelListening(): Promise<void>;
   callNumber(o: { number: string }): Promise<void>; speak(o: { text: string }): Promise<void>; hush(): Promise<void>;
   setWidget(o: { json: string; colors?: string }): Promise<void>; takeQueue(): Promise<{ queue: string; back?: string }>; setWidgetKey(o: { url: string; key: string; owner: string }): Promise<void>; widgetOwner(): Promise<{ owner: string; key: string }>;
-  calendars(o: { ask: boolean }): Promise<{ granted: boolean; list: PhoneCalendar[] }>; openAppSettings(): Promise<void>; keyboard(): Promise<void>; bars(o: { dark: boolean }): Promise<void>;
+  calendars(o: { ask: boolean }): Promise<{ granted: boolean; list: PhoneCalendar[] }>; openAppSettings(): Promise<void>; keyboard(): Promise<void>; bars(o: { dark: boolean }): Promise<void>; sharedPhoto(): Promise<{ data: string }>;
   saveEvent(o: { id?: string; calendar?: string; title: string; note: string; start: number; end: number; allDay: boolean }): Promise<{ id: string }>; removeEvent(o: { id: string }): Promise<void>;
   latest(): Promise<{ tag: string }>; prepareContent(o: { tag: string }): Promise<{ result: 'ok' | 'instalace' | 'vadna' }>; applyContent(): Promise<void>; contentOk(): Promise<void>; prepareUpdate(o: { tag: string }): Promise<void>; canInstall(): Promise<{ ok: boolean }>; update(o: { tag: string }): Promise<{ allow?: boolean }>; addListener(e: 'update', f: (d: { percent?: number }) => void): Promise<PluginListenerHandle>;
   addListener(e: 'speech', f: (d: { text?: string; final?: boolean; error?: string; level?: number }) => void): Promise<PluginListenerHandle>;
@@ -267,3 +267,8 @@ export function startDevice() {
   if (DESKTOP) whenCalendar((t) => { if (!get().settings.gcal?.linked && get().settings.calendar !== 'phone') openCalendar(t); });
   if (DESKTOP && !location.hash.startsWith('#rychle')) setInterval(desktopAlarms, 15_000); refreshDevice(); }
 export { currentNote };
+
+/** Fotka poslaná do Úkolixu přes Sdílet v telefonu. */
+export async function sharedPhoto(): Promise<File | null> {
+  try { const { data } = await native.sharedPhoto(); return data ? new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], 'sdilena', { type: 'image/jpeg' }) : null; } catch { return null; }
+}
