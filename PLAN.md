@@ -1,4 +1,4 @@
-# Připravené pro příští verzi (větev priste, nevydáno)
+# Vydáno 29. 12. 2026
 - Připomínka bez reakce přijde ještě jednou (výchozí za hodinu, v Nastavení) a dost. Tlačítka Dokončeno, Posunout, Nechat být v mobilu i na Windows; Posunout: o 15 minut až 3 hodiny, na zítra, vlastní den a čas.
 - Připomínky v mobilu vibrují (nový kanál pripominky, starý kanál ukoly vibrace neměl).
 - Windows: v okénku po Ctrl + mezerník je tlačítko Otevřít Úkolix, stačí i Enter.
