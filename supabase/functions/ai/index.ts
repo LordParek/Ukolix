@@ -8,7 +8,7 @@ const admin = createClient(URL_, adminKey(), { auth: { persistSession: false } }
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 const hash = async (s: string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
 type Repeat = { freq: string; days?: number[]; day?: number };
-type Row = { id: string; group_id: string | null; owner: string; title: string; note: string; priority: number; due_date: string | null; due_time: string | null; remind: number | null; calendar: boolean; repeat: Repeat | null; checklist: { t: string; d: boolean }[]; done_at: string | null; done_by: string | null; deleted: boolean; created_at: string; updated_at: string };
+type Row = { id: string; group_id: string | null; owner: string; title: string; note: string; priority: number; due_date: string | null; due_time: string | null; remind: number | null; calendar: boolean; repeat: Repeat | null; checklist: { t: string; d: boolean }[]; done_at: string | null; done_by: string | null; deleted: boolean; created_at: string; updated_at: string; moves: number };
 type Args = Record<string, unknown>;
 class Oops extends Error {}
 
@@ -48,9 +48,9 @@ const fields = {
 };
 const one = { type: "object", properties: { id: { type: "string", description: "id úkolu ze seznamu" } }, required: ["id"] };
 const TOOLS = [
-  { name: "seznam_ukolu", title: "Seznam úkolů", description: "Vypíše úkoly z Úkolixu i s id, dnešním datem a názvy skupin. Použij při dotazu, co mám dnes, zítra, tento týden, po termínu nebo co je hotové, a vždy předtím, než úkol měníš.", annotations: { readOnlyHint: true, openWorldHint: false },
+  { name: "seznam_ukolu", title: "Seznam úkolů", description: "Vypíše úkoly z Úkolixu i s id, dnešním datem a názvy skupin. Položky nákupu vypíše, když do skupina dáš název nákupního seznamu. Použij při dotazu, co mám dnes, zítra, tento týden, po termínu nebo co je hotové, a vždy předtím, než úkol měníš.", annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: { type: "object", properties: { stav: { type: "string", enum: ["otevrene", "hotove"], description: "Výchozí otevrene. Hotové jsou za posledních 30 dní" }, od: { type: "string", description: "Termín od RRRR-MM-DD" }, do: { type: "string", description: "Termín do RRRR-MM-DD včetně. Bez „od“ zahrne i úkoly po termínu" }, skupina: { type: "string" }, hledat: { type: "string", description: "Text v názvu nebo popisu" } } } },
-  { name: "pridat_ukol", title: "Přidat úkol", description: "Přidá nový úkol do Úkolixu. Co člověk neřekl, nevyplňuj.", annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }, inputSchema: { type: "object", properties: fields, required: ["nazev"] } },
+  { name: "pridat_ukol", title: "Přidat úkol", description: "Přidá nový úkol do Úkolixu. Co člověk neřekl, nevyplňuj. Věci do nákupu přidávej každou zvlášť a do skupina dej název nákupního seznamu.", annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }, inputSchema: { type: "object", properties: fields, required: ["nazev"] } },
   { name: "upravit_ukol", title: "Upravit úkol", description: "Změní u úkolu jen uvedené údaje, třeba ho přesune na jiný den.", annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }, inputSchema: { type: "object", properties: { ...one.properties, ...fields }, required: ["id"] } },
   { name: "dokoncit_ukol", title: "Dokončit úkol", description: "Označí úkol jako hotový. Opakovaný úkol se sám založí na další termín.", annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }, inputSchema: one },
   { name: "vratit_ukol", title: "Vrátit mezi nehotové", description: "Vrátí hotový úkol mezi nehotové.", annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }, inputSchema: one },
@@ -61,8 +61,8 @@ const HOW = "Úkolix je seznam úkolů tohoto člověka. Odpovídej česky a kr�
 async function run(user: string, name: string, a: Args): Promise<string> {
   const now = new Date().toISOString(), { day, time } = clock();
   const { data: m, error: me } = await admin.from("group_members").select("group_id").eq("user_id", user); if (me) throw me; const mine = (m ?? []).map((x: { group_id: string }) => x.group_id) as string[];
-  const { data: g, error: ge } = mine.length ? await admin.from("groups").select("id,name,deleted").in("id", mine) : { data: [], error: null }; if (ge) throw ge;
-  const groups = (g ?? []).filter((x: { deleted: boolean }) => !x.deleted) as { id: string; name: string }[], names = groups.map((x) => x.name).join(", ") || "žádné", gname = (id: string | null) => groups.find((x) => x.id === id)?.name ?? "Nezařazené";
+  const { data: g, error: ge } = mine.length ? await admin.from("groups").select("id,name,deleted,kind").in("id", mine) : { data: [], error: null }; if (ge) throw ge;
+  const groups = (g ?? []).filter((x: { deleted: boolean }) => !x.deleted) as { id: string; name: string; kind?: string }[], shop = new Set(groups.filter((x) => x.kind === "list").map((x) => x.id)), names = groups.map((x) => x.name).join(", ") || "žádné", gname = (id: string | null) => groups.find((x) => x.id === id)?.name ?? "Nezařazené";
   const group = (v: unknown): string | null => { const s = plain(String(v ?? "")); if (!s || s === "nezarazene" || s === "nezarazeno") return null; const x = groups.find((y) => plain(y.name) === s); if (!x) throw new Oops(`Skupina „${v}“ není. Existují: ${names}. Novou založí člověk v aplikaci.`); return x.id; };
   const show = (t: Row) => ({ id: t.id, nazev: t.title, ...(t.note ? { popis: t.note } : {}), skupina: gname(t.group_id), priorita: PRIO[t.priority], termin: t.due_date ? `${DAYS[wd(t.due_date)]} ${t.due_date}${t.due_time ? " " + t.due_time.slice(0, 5) : ""}` : "bez termínu",
     ...(!t.done_at && t.due_date && (t.due_date < day || (t.due_date === day && t.due_time && t.due_time.slice(0, 5) < time)) ? { po_terminu: true } : {}), ...(t.repeat ? { opakuje_se: Object.keys(FREQ).find((k) => FREQ[k] === t.repeat!.freq) } : {}), ...(t.checklist?.length ? { kontrolni_seznam: t.checklist.map((c) => (c.d ? "[x] " : "[ ] ") + c.t) } : {}), ...(t.done_at ? { hotovo: t.done_at } : {}) });
@@ -71,10 +71,10 @@ async function run(user: string, name: string, a: Args): Promise<string> {
     const done = a.stav === "hotove", from = dateOf(a.od), to = dateOf(a.do), word = plain(String(a.hledat ?? ""));
     const q = () => { const x = admin.from("tasks").select("*").eq("deleted", false).limit(500); return done ? x.gte("done_at", new Date(Date.now() - 30 * 864e5).toISOString()) : x.is("done_at", null); };
     const [x, y] = await Promise.all([q().is("group_id", null).eq("owner", user), mine.length ? q().in("group_id", mine) : { data: [], error: null }]); if (x.error || y.error) throw x.error ?? y.error;
-    let list = [...x.data!, ...y.data!] as Row[]; if (a.skupina) { const id = group(a.skupina); list = list.filter((t) => t.group_id === id); }
+    let list = [...x.data!, ...y.data!] as Row[]; if (a.skupina) { const id = group(a.skupina); list = list.filter((t) => t.group_id === id); } else list = list.filter((t) => !t.group_id || !shop.has(t.group_id));
     if (from) list = list.filter((t) => t.due_date && t.due_date >= from); if (to) list = list.filter((t) => t.due_date && t.due_date <= to); if (word) list = list.filter((t) => plain(t.title + " " + t.note).includes(word));
     list.sort((p, r) => done ? r.done_at!.localeCompare(p.done_at!) : (p.due_date ?? "9999").localeCompare(r.due_date ?? "9999") || (p.due_time ?? "99").localeCompare(r.due_time ?? "99") || r.priority - p.priority);
-    return JSON.stringify({ dnes: `${DAYS[wd(day)]} ${day} ${time}`, skupiny: groups.map((z) => z.name), pocet: list.length, ukoly: list.slice(0, 150).map(show) });
+    return JSON.stringify({ dnes: `${DAYS[wd(day)]} ${day} ${time}`, skupiny: groups.filter((z) => !shop.has(z.id)).map((z) => z.name), ...(shop.size ? { nakupni_seznamy: groups.filter((z) => shop.has(z.id)).map((z) => z.name) } : {}), pocet: list.length, ukoly: list.slice(0, 150).map(show) });
   }
   const patch = (): Partial<Row> => {
     const p: Partial<Row> = {}, has = (k: string) => a[k] !== undefined && a[k] !== null;
@@ -96,18 +96,18 @@ async function run(user: string, name: string, a: Args): Promise<string> {
   if (name === "pridat_ukol") {
     if (!a.nazev) throw new Oops("Úkol potřebuje název.");
     const { data: s, error } = await admin.from("user_settings").select("data").eq("id", user).maybeSingle(); if (error) throw error; const d = (s?.data ?? {}) as { remind?: number | null; priority?: number };
-    const t = whole({ id: crypto.randomUUID(), group_id: null, owner: user, title: "", note: "", priority: d.priority ?? 2, due_date: null, due_time: null, remind: d.remind === undefined ? 60 : d.remind, calendar: false, repeat: null, checklist: [], done_at: null, done_by: null, deleted: false, created_at: now, updated_at: now, ...patch() });
+    const t = whole({ id: crypto.randomUUID(), group_id: null, owner: user, title: "", note: "", priority: d.priority ?? 2, due_date: null, due_time: null, remind: d.remind === undefined ? 60 : d.remind, calendar: false, repeat: null, checklist: [], done_at: null, done_by: null, deleted: false, created_at: now, updated_at: now, moves: 0, ...patch() }); if (t.group_id && shop.has(t.group_id)) Object.assign(t, { due_date: null, due_time: null, remind: null, repeat: null, calendar: false });
     await save([t]); return "Přidáno: " + JSON.stringify(show(t));
   }
   const byId = async (id: string) => { const { data, error } = await admin.from("tasks").select("*").eq("id", id).maybeSingle(); if (error) throw error; return data as Row | null; };
   const id = String(a.id ?? ""), t = /^[0-9a-f-]{36}$/i.test(id) ? await byId(id) : null;
   if (!t || t.deleted || !(t.group_id ? mine.includes(t.group_id) : t.owner === user)) throw new Oops("Takový úkol tu není. Načti si znovu seznam úkolů.");
-  if (name === "upravit_ukol") { const p = patch(); if (!Object.keys(p).length) throw new Oops("Není co změnit."); const n = whole({ ...t, ...p, updated_at: now }); await save([n]); return "Změněno: " + JSON.stringify(show(n)); }
+  if (name === "upravit_ukol") { const p = patch(); if (!Object.keys(p).length) throw new Oops("Není co změnit."); const n = whole({ ...t, ...p, updated_at: now }); if (t.due_date && n.due_date && t.due_date <= day && n.due_date > t.due_date && n.due_date > day) n.moves = (t.moves ?? 0) + 1; await save([n]); return "Změněno: " + JSON.stringify(show(n)); }
   if (name === "smazat_ukol") { await save([{ ...t, deleted: true, updated_at: now }]); return `Smazáno: ${t.title}`; }
   const copy = () => byId(nextId(t.id, t.due_date ?? "x"));
   if (name === "dokoncit_ukol") {
     if (t.done_at) return `Už je hotový: ${t.title}`; const rows: Row[] = [{ ...t, done_at: now, done_by: user, updated_at: now }]; let next = "";
-    if (t.repeat) { next = nextDate(t.repeat, t.due_date ?? day); while (next < day) next = nextDate(t.repeat, next); const had = await copy(); if (!had || had.deleted) rows.push({ ...t, id: nextId(t.id, t.due_date ?? "x"), due_date: next, checklist: (t.checklist ?? []).map((c) => ({ ...c, d: false })), created_at: now, updated_at: now }); }
+    if (t.repeat) { next = nextDate(t.repeat, t.due_date ?? day); while (next < day) next = nextDate(t.repeat, next); const had = await copy(); if (!had || had.deleted) rows.push({ ...t, id: nextId(t.id, t.due_date ?? "x"), due_date: next, moves: 0, checklist: (t.checklist ?? []).map((c) => ({ ...c, d: false })), created_at: now, updated_at: now }); }
     await save(rows); return `Hotovo: ${t.title}${next ? `. Příště ${DAYS[wd(next)]} ${next}` : ""}`;
   }
   if (name === "vratit_ukol") {
@@ -143,6 +143,7 @@ Deno.serve(async (req) => {
   const reply = (b: unknown, status = 200, more = {}) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store", ...more } });
   try {
     const key = new URL(req.url).pathname.match(/\/ai\/([^/]+)\/?$/)?.[1];
+    if (key === "stav") return reply({ obnova: env("OBNOVA_HESLA") === "ano" });
     if (key === undefined) { // správa adresy, jen přihlášená aplikace
       if (req.method !== "POST") return reply({ error: "Nic tu není." }, 404);
       const auth = (req.headers.get("Authorization") ?? "").replace("Bearer ", ""), { data } = await createClient(URL_, req.headers.get("apikey") ?? "", { auth: { persistSession: false } }).auth.getUser(auth); if (!data.user) return reply({ error: "Nejste přihlášený." }, 401);

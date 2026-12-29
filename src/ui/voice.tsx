@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hush, listen, speak, warmUp, type Ear } from '../core/device';
-import { parse, type Ctx } from '../core/parse';
-import { answerDelete, change, commitAdds, currentNote, get, groupName, groupsOf, learnFix, loose, numbered, perform, preview, say, sorted, undo, unfinished, useStore, briefing } from '../core/store';
+import { norm, parse, type Ctx } from '../core/parse';
+import { isList, items, toBuy, answerDelete, change, commitAdds, currentNote, get, groupName, taskGroups, learnFix, loose, numbered, perform, preview, say, sorted, undo, unfinished, useStore, briefing } from '../core/store';
+import { shopping, splitItems } from '../core/shop';
 import { ask, context, readPhoto, toText, wake } from '../core/sync';
 import { imageFrom, shrink } from '../core/photo';
 import { addDays, dateLabel, iso, plural, remindLabel, repeatLabel, tasksWord, time, whenLabel } from '../core/dates';
@@ -10,11 +11,14 @@ import { AddEdit } from './edit';
 import { Hint } from './hint';
 import { GroupTag, Icon, Seg, Sheet, type Go } from './bits';
 
-export async function understand(text: string, extra: { pending?: Action[]; current?: number } = {}, list = numbered(), given?: Action[] | null): Promise<Action[]> {
-  const ctx: Ctx = { now: new Date(), groups: groupsOf().map((g) => g.name), tasks: list.map((t, i) => ({ n: i + 1, title: t.title, group: groupName(t.group_id) })), ...extra };
+const HEAD = /^(chci |potrebuju |potrebuji |pojd |tak )?(si )?vysyp\w* (si )?(mi )?hlavu\b/;
+export async function understand(text: string, extra: { pending?: Action[]; current?: number } = {}, list = numbered(), given?: Action[] | null, shop?: string): Promise<Action[]> {
+  if (!extra.pending?.length && extra.current === undefined) { const a = shopping(text, shop ? items(shop).filter((t) => !t.done_at) : toBuy(), !!shop); if (a) return a; }
+  const ctx: Ctx = { now: new Date(), groups: taskGroups().map((g) => g.name), tasks: list.map((t, i) => ({ n: i + 1, title: t.title, group: groupName(t.group_id) })), ...extra };
   const own = parse(text, ctx); if (own.length === 1 && ['yes', 'no', 'undo', 'brief', 'evening', 'keep'].includes(own[0].type)) return own; // krátké odpovědi nestojí za dotaz
-  const smart = given ?? (await ask({ text, context: context(extra, list) }))?.actions;
-  return smart?.length ? smart : own;
+  const smart = given ?? (await ask({ text, context: context({ ...extra, v_nakupu: !!shop }, list) }))?.actions;
+  const got = smart?.length ? smart : own;
+  return shop ? got.flatMap((a) => (a.type === 'add' && !a.date && !a.time && a.title ? { type: 'buy' as const, checklist: a.checklist?.length ? a.checklist : splitItems(a.title) } : a)) : got; // v otevřeném nákupu je věc bez termínu položka
 }
 /** Text sdílený z jiné aplikace (SMS, e-mail). Smí z něj vzniknout jen nový úkol, nikdy změna nebo smazání. */
 export async function fromShared(text: string): Promise<Action[]> {
@@ -25,10 +29,11 @@ export async function fromShared(text: string): Promise<Action[]> {
 }
 /** Věta napsaná do políčka: nové úkoly se uloží rovnou. */
 export async function typed(text: string, group: string | null, go: Go) {
-  const list = numbered(); let acts = parse(text, { now: new Date(), groups: groupsOf().map((g) => g.name), tasks: list.map((t, i) => ({ n: i + 1, title: t.title, group: groupName(t.group_id) })) });
+  const list = numbered(); let acts = parse(text, { now: new Date(), groups: taskGroups().map((g) => g.name), tasks: list.map((t, i) => ({ n: i + 1, title: t.title, group: groupName(t.group_id) })) });
   if (currentNote()?.ask && ['yes', 'no'].includes(acts[0]?.type)) return answerDelete(acts[0].type === 'yes');
   if (acts[0]?.type === 'no' && currentNote()?.undo) return void undo();
-  if (!(acts.length === 1 && acts[0].type === 'add' && acts[0].title === text.trim()[0]?.toUpperCase() + text.trim().slice(1) && text.trim().split(/\s+/).length < 4)) acts = await understand(text, {}, list);
+  if (HEAD.test(norm(text))) return go('hlava');
+  if (shopping(text, toBuy(), false) || !(acts.length === 1 && acts[0].type === 'add' && acts[0].title === text.trim()[0]?.toUpperCase() + text.trim().slice(1) && text.trim().split(/\s+/).length < 4)) acts = await understand(text, {}, list);
   const r = perform(acts, { list });
   if (r.kind === 'adds') commitAdds(r.adds, group); else if (r.kind === 'undo') { if (!undo()) say('Není co vracet.'); } else if (r.kind === 'brief') go('rano'); else if (r.kind === 'evening') go('vecer'); else if (r.kind === 'yes' || r.kind === 'no') say('Teď není co potvrzovat.');
 }
@@ -39,15 +44,16 @@ const Wave = ({ level }: { level: number }) => <div className="wave" aria-hidden
 type Phase = 'listen' | 'think' | 'wait' | 'end';
 export function Dictate({ close, go, group = null, quick, shared, photo, again: other }: { shared?: string; photo?: Blob; again?: () => void; close: () => void; go: Go; group?: string | null; quick?: boolean }) {
   const [phase, setPhase] = useState<Phase>(photo ? 'think' : 'listen'), [pic, setPic] = useState(''), [failed, setFailed] = useState(false), [text, setText] = useState(''), [level, setLevel] = useState(0), [adds, setAdds] = useState<Action[]>([]), [info, setInfo] = useState(''), [deleting, setDeleting] = useState(false), [edit, setEdit] = useState(''), [at, setAt] = useState(-1);
-  const ear = useRef<Ear | null>(null), alive = useRef(true), pend = useRef<Action[]>([]), last = useRef(''), turn = useRef(0), s = useStore();
+  const ear = useRef<Ear | null>(null), alive = useRef(true), pend = useRef<Action[]>([]), last = useRef(''), turn = useRef(0), s = useStore(), shop = group && isList(group) ? group : undefined;
   const origin = useRef<{ said: string; made: Action } | null>(null), touched = useRef(false);
   const setPending = (a: Action[]) => { pend.current = a; setAdds(a); };
   const finishUp = useCallback((ms = 900) => { setPhase('end'); setTimeout(() => alive.current && close(), ms); }, [close]);
   const save = useCallback(() => { ear.current?.cancel(); if (touched.current && origin.current && pend.current.length === 1) learnFix(origin.current.said, origin.current.made, pend.current[0]); const made = commitAdds(pend.current, group); setPending([]); setInfo(made.length === 1 ? 'Uloženo.' : `Uloženo: ${tasksWord(made.length)}.`); finishUp(); }, [group, finishUp]);
 
   const take = useCallback(async (said: string, given?: Action[] | null): Promise<void> => {
+    if (!pend.current.length && HEAD.test(norm(said))) return go('hlava');
     setPhase('think'); setText(said); setInfo(''); const list = numbered(), full = last.current ? `${last.current}, ${said}` : said;
-    const acts = await understand(full, pend.current.length ? { pending: pend.current } : {}, list, last.current ? undefined : given); if (!alive.current) return;
+    const acts = await understand(full, pend.current.length ? { pending: pend.current } : {}, list, last.current ? undefined : given, shop); if (!alive.current) return;
     const kind = acts[0]?.type, open = currentNote();
     if (open?.ask && (kind === 'yes' || kind === 'no')) { answerDelete(kind === 'yes'); setDeleting(false); setInfo(kind === 'yes' ? 'Smazáno.' : 'Úkol zůstává.'); return finishUp(); }
     if (pend.current.length && kind === 'yes') return save();
@@ -55,7 +61,7 @@ export function Dictate({ close, go, group = null, quick, shared, photo, again: 
     if (!pend.current.length && kind === 'yes') return finishUp(0);
     if (!pend.current.length && (kind === 'no' || kind === 'undo')) { setInfo(undo() ? 'Vráceno zpátky.' : 'Není co vracet.'); return finishUp(); }
     if (pend.current.length && kind === 'unknown') { setInfo('Nerozuměl jsem. Řekněte „ulož“, nebo co opravit.'); return hear(true); }
-    const r = perform(acts, { list }); last.current = '';
+    const r = perform(acts, { list, shop }); last.current = '';
     if (r.kind === 'brief') return go('rano-cti'); if (r.kind === 'evening') return go('vecer');
     if (r.kind === 'adds') { origin.current = !pend.current.length && r.adds.length === 1 ? { said: full, made: r.adds[0] } : origin.current && pend.current.length ? { ...origin.current, made: r.adds[0] } : null; touched.current = false; setPending(r.adds); setAt(-1); setInfo(r.text); return hear(true); }
     setInfo(r.text);
@@ -69,7 +75,7 @@ export function Dictate({ close, go, group = null, quick, shared, photo, again: 
     const e = listen({ text: (t) => me === turn.current && setText(t), level: (n) => me === turn.current && setLevel(n) }); ear.current = e;
     const h = await e.result; if (!alive.current || me !== turn.current) return;
     if (h.audio) {
-      setPhase('think'); const list = numbered(), r = await toText(h, context(pend.current.length ? { pending: pend.current } : {}, list), (t) => { if (alive.current && me === turn.current) setText(t); return short(t); }); if (!alive.current || me !== turn.current) return;
+      setPhase('think'); const list = numbered(), r = await toText(h, context({ ...(pend.current.length ? { pending: pend.current } : {}), v_nakupu: !!shop }, list), (t) => { if (alive.current && me === turn.current) setText(t); return short(t); }); if (!alive.current || me !== turn.current) return;
       if (r.text) return take(r.text, r.actions); if (again && thenClose) return finishUp(400);
       setInfo(r.error ?? 'Nic jsem neslyšel.'); return setPhase('wait');
     }
@@ -89,7 +95,7 @@ export function Dictate({ close, go, group = null, quick, shared, photo, again: 
     <div className="hear stack" aria-live="polite">
       <div className="row sp"><h2 className="h3" style={{ fontSize: 18 }}>{phase === 'listen' ? 'Poslouchám' : phase === 'think' ? (photo && !text ? 'Čtu fotku' : 'Přemýšlím') : photo && !text && phase === 'wait' ? (failed ? 'Nepovedlo se' : 'Přečteno') : phase === 'end' ? 'Hotovo' : 'Mikrofon je vypnutý'}</h2><button className="link" onClick={close}>{adds.length ? 'Zrušit' : 'Zavřít'}</button></div>
       {pic && <img className="pic" src={pic} alt="Vaše fotka" />}
-      <p className={`say ${adds.length && phase !== 'think' ? 'low' : ''}`}>{text ? `„${text}“` : phase === 'listen' ? 'Řekněte, co mám zapsat.' : ''}</p>{(!photo || phase === 'listen') && <Wave level={phase === 'listen' ? level : 0} />}
+      <p className={`say ${adds.length && phase !== 'think' ? 'low' : ''}`}>{text ? `„${text}“` : phase === 'listen' ? (shop ? 'Řekněte, co koupit, nebo co odškrtnout.' : 'Řekněte, co mám zapsat.') : ''}</p>{(!photo || phase === 'listen') && <Wave level={phase === 'listen' ? level : 0} />}
       {phase === 'listen' ? <button className="btn s inv" onClick={() => ear.current?.stop()}>Domluvil jsem</button> : phase === 'wait' && failed ? <div className="two"><button className="btn s inv" onClick={read}>Zkusit znovu</button><button className="btn s inv" onClick={other}>Jiná fotka</button></div> : phase === 'wait' ? <button className="btn s inv" onClick={() => hear(adds.length > 0 || deleting)}><Icon n="mic" s={20} />{photo ? 'Opravit hlasem' : 'Mluvit znovu'}</button> : null}
     </div>
     {info && <p className="h3" role="status">{info}</p>}
@@ -97,7 +103,7 @@ export function Dictate({ close, go, group = null, quick, shared, photo, again: 
       <fieldset disabled={phase === 'think'} onFocusCapture={handEdit} onChangeCapture={handEdit} onPointerDownCapture={handEdit}>{one ? <AddEdit t={one} a={adds[0]} set={(p) => fix(0, p)} /> : rows.map((t, i) => at === i ? <div className="card" key={i} style={{ margin: '8px 0' }}><AddEdit t={t} a={adds[i]} set={(p) => fix(i, p)} /><div className="row sp"><button className="link red" onClick={() => { setPending(adds.filter((_, j) => j !== i)); setAt(-1); }}>Tenhle neukládat</button><button className="link" onClick={() => setAt(-1)}>Hotovo</button></div></div>
         : <button className="line" key={i} onClick={() => setAt(i)}><span style={{ textAlign: 'left', minWidth: 0 }}><b style={{ textAlign: 'left' }}>{t.title}</b>{t.note && <span className="mut small" style={{ display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.note}</span>}</span><span style={{ textAlign: 'right', flex: 'none', maxWidth: '45%' }}><GroupTag id={t.group_id} /><span className="mut small" style={{ display: 'block' }}>{whenLabel(t, today)}</span></span></button>)}</fieldset></div>}
     {adds.length > 0 && phase !== 'end' && <><button className="btn go" onClick={save}>{adds.length === 1 ? 'Uložit úkol' : `Uložit ${tasksWord(adds.length)}`}</button><p className="mut small" style={{ textAlign: 'center' }}>Stačí říct „ulož“. Opravíte to taky hlasem, třeba „ne, až v pátek“.</p></>}
-    {!shared && !photo && !deleting && (phase === 'listen' || phase === 'wait') && adds.length < 2 && <Hint text={text} a={adds[0]} />}
+    {!shared && !photo && !shop && !deleting && (phase === 'listen' || phase === 'wait') && adds.length < 2 && <Hint text={text} a={adds[0]} />}
     {deleting && phase !== 'end' && <div className="two"><button className="btn" onClick={() => { ear.current?.cancel(); answerDelete(true); finishUp(0); }}>Ano, smazat</button><button className="btn alt" onClick={() => { ear.current?.cancel(); answerDelete(false); finishUp(0); }}>Ne</button></div>}
     {!adds.length && !deleting && !photo && phase === 'wait' && <form onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { const v = edit; setEdit(''); take(v); } }}><input className="in" value={edit} onChange={(e) => setEdit(e.target.value)} placeholder="Nebo to napište a dejte Enter" aria-label="Napsat úkol nebo příkaz" /></form>}
   </>;

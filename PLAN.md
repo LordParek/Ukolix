@@ -1,4 +1,11 @@
-# Připravené pro příští verzi (větev priste, nevydáno)
+# Vydáno 29. 12. 2026 večer
+- Nákupní seznam: skupina s kind = list, položky jsou řádky v tasks bez termínu, mimo úkoly, widget a připomínky (alive() je vynechává, items() vrací). Jednoduché věty řeší shop.ts bez internetu, ostatní akce buy a bought od umělé inteligence.
+- Vysypat hlavu (dump.tsx): až 5 minut nahrávky, vždy přes Whisper v cloudu, pokyny dumpRules. Nic se neukládá samo.
+- Odkládání: tasks.moves, počítá se posun z dneška nebo dřívějška na pozdější den, od tří se zeptá stuck.tsx, každá odpověď nuluje.
+- Záloha (backup.ts): týdně do Dokumenty/Úkolix zálohy (Windows) a Stažené/Ukolix (Android), 8 posledních; Google Disk přes drive.file (v Google Cloud musí být zapnuté Google Drive API). Obnova jen doplní chybějící.
+- Zapomenuté heslo: hotové v aplikaci i nasazení, zapne se, až budou v GitHubu tajné údaje GMAIL_ADDRESS a GMAIL_APP_PASSWORD (vestavěná pošta Supabase píše jen členům projektu a u nových projektů nejde měnit text). Změna hesla v Nastavení funguje bez e-mailu.
+- Dlaždice v rychlém panelu (DictateTile). Ze zamčeného telefonu se nejdřív odemyká.
+- Uživatel odmítl plánování a přeplánování dne. Napojení na Jiru chce probrat později podrobně.
 - Úkol z fotky: tlačítko Foto dole v mobilu (Nastavení se přesunulo dolů vpravo), na počítači ikona, Ctrl + V nebo přetažení. Čte Gemma-4 přes funkci porozumet (images), termín musí být doložený opsaným údajem, ukládá se až po potvrzení. Zkouška na smyšlených dokladech 10/10. Fotka se k úkolu neukládá. V Androidu jde fotku i sdílet do Úkolixu (galerie, WhatsApp). Kvůli fotoaparátu se změnil android/, takže tahle verze se musí jednou nainstalovat.
 - Napojení na Claude, ChatGPT a Gemini: serverová funkce ai (protokol MCP, tajná adresa …/ai/<klíč>, v databázi jen otisk, jedna na člověka). V Nastavení část Claude, ChatGPT a Gemini. Umí vypsat, přidat, upravit, dokončit, vrátit a smazat úkol. Claude i zdarma, ChatGPT jen placený a možná jen čtení, Gemini v Evropě nejisté.
 - Zatím jen v aplikaci: připomínku k úkolu od asistenta si telefon nastaví, až se Úkolix v telefonu otevře.

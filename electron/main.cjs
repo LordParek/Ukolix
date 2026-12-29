@@ -100,6 +100,13 @@ if (check) app.whenReady().then(async () => {
   } catch (e) { out.chyba = String(e); } fs.writeFileSync(file + '.json', JSON.stringify(out)); quitting = true; app.quit();
 });
 app.on('before-quit', () => { quitting = true; }); app.on('will-quit', () => globalShortcut.unregisterAll()); app.on('window-all-closed', () => {});
+// ---- týdenní záloha do Dokumentů
+ipcMain.handle('backup', (e, name, json, keep) => {
+  if (!ours(e) || !/^Ukolix-zaloha-\d{4}-\d\d-\d\d\.json$/.test(name) || typeof json !== 'string' || json.length > 50e6) return { where: '' };
+  const fs = require('node:fs'), dir = path.join(app.getPath('documents'), 'Úkolix zálohy');
+  try { fs.mkdirSync(dir, { recursive: true }); const tmp = path.join(dir, name + '.tmp'); fs.writeFileSync(tmp, json); fs.renameSync(tmp, path.join(dir, name)); // půlka souboru nikdy nepřepíše starou zálohu
+    fs.readdirSync(dir).filter((f) => /^Ukolix-zaloha-\d{4}-\d\d-\d\d\.json$/.test(f)).sort().slice(0, -Math.max(2, Number(keep) || 8)).forEach((f) => fs.unlinkSync(path.join(dir, f))); return { where: 'Dokumenty, složka Úkolix zálohy' }; } catch { return { where: '' }; }
+});
 const live = new Set();
 ipcMain.on('notify', (_e, n) => { const x = new Notification({ title: String(n.title), body: String(n.body), icon: ICON, ...(n.task ? { actions: ['Dokončeno', 'Posunout', 'Nechat být'].map((text) => ({ type: 'button', text })) } : {}) }); live.add(x);
   x.on('action', (e, old) => { const i = e?.actionIndex ?? old; live.delete(x); if (i === 0 || i === 2) win?.webContents.send('go', `akce-${i ? 'nechat' : 'hotovo'}/${n.task}`); else show(n.go); });

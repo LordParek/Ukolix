@@ -46,6 +46,9 @@ create table if not exists public.tasks (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- Kolikrát se úkol odložil a jestli je skupina nákupní seznam.
+alter table public.tasks add column if not exists moves smallint not null default 0;
+alter table public.groups add column if not exists kind text not null default 'tasks' check (kind in ('tasks', 'list'));
 create index if not exists tasks_group on public.tasks(group_id);
 create index if not exists tasks_owner on public.tasks(owner);
 
@@ -179,6 +182,7 @@ create table if not exists public.calendar_links (
   ics_key text unique,
   updated_at timestamptz not null default now()
 );
+alter table public.calendar_links add column if not exists google_drive boolean not null default false;
 alter table public.calendar_links enable row level security;
 revoke all on public.calendar_links from public, anon, authenticated;
 grant select, insert, update, delete on public.calendar_links to service_role;

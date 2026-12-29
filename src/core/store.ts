@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { bucket, dateLabel, iso, nextDate, tasksWord, time, whenLabel } from './dates';
 import { norm } from './parse';
+import { matchItems } from './shop';
 import type { Action, Group, Member, Repeat, Settings, Task } from './types';
 
 export interface State {
@@ -28,7 +29,9 @@ export function set(p: Partial<State>, save = true) {
 }
 export const useStore = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), get, get);
 export const subscribe = (f: () => void) => (subs.add(f), () => { subs.delete(f); });
-function load(id: string): Partial<State> { try { return JSON.parse(localStorage.getItem(key(id)) ?? '{}'); } catch { return {}; } }
+function load(id: string): Partial<State> {
+  try { const s: Partial<State> = JSON.parse(localStorage.getItem(key(id)) ?? '{}'); Object.values(s.tasks ?? {}).forEach((t) => { t.moves ??= 0; }); Object.values(s.groups ?? {}).forEach((g) => { g.kind ??= 'tasks'; }); return s; } catch { return {}; } // starší verze tyhle údaje neměla
+}
 export function open(user: { id: string; email: string } | null) {
   if (!user) { state = { ...empty(), ready: true }; emit(); return; }
   const saved = load(user.id);
@@ -51,12 +54,19 @@ export function derived(id: string, date: string) {
 }
 
 // ---- čtení
-export const alive = (s = state) => Object.values(s.tasks).filter((t) => !t.deleted);
+export const isList = (id: string | null, s = state) => !!id && s.groups[id]?.kind === 'list' && !s.groups[id].deleted;
+/** Úkoly. Položky nákupu mezi ně nepatří, mají items(). */
+export const alive = (s = state) => Object.values(s.tasks).filter((t) => !t.deleted && !isList(t.group_id, s));
+export const items = (group: string, s = state) => Object.values(s.tasks).filter((t) => !t.deleted && t.group_id === group).sort((a, b) => a.created_at.localeCompare(b.created_at));
 export const active = (s = state) => alive(s).filter((t) => !t.done_at);
 export const groupsOf = (s = state): Group[] => {
   const all = Object.values(s.groups).filter((g) => !g.deleted), at = (g: Group) => { const i = s.settings.order.indexOf(g.id); return i < 0 ? 999 : i; };
   return all.sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name, 'cs'));
 };
+/** Skupiny, do kterých patří úkoly. */
+export const taskGroups = (s = state) => groupsOf(s).filter((g) => g.kind !== 'list');
+export const shopList = (s = state): Group | undefined => groupsOf(s).find((g) => g.kind === 'list');
+export const toBuy = (s = state) => groupsOf(s).filter((g) => g.kind === 'list').flatMap((g) => items(g.id, s)).filter((t) => !t.done_at);
 export const groupName = (id: string | null, s = state) => (id && s.groups[id] && !s.groups[id].deleted ? s.groups[id].name : 'Nezařazené');
 export const HUES: [number, string][] = [[165, 'zelenomodrá'], [265, 'fialová'], [28, 'oranžová'], [210, 'modrá'], [335, 'růžová'], [100, 'zelená'], [50, 'žlutá'], [0, 'červená'], [190, 'tyrkysová'], [295, 'purpurová']];
 /** Barva skupiny: vybraná v nastavení, jinak automatická. Automatické se neopakují, dokud barvy stačí. */
@@ -79,7 +89,8 @@ export const whenCalendar = (f: (t: Task) => void) => { onCalendar = f; };
 export function putTasks(list: Task[]) {
   const wanted = list.some((t) => t.done_at) ? [] : list.filter((t) => t.calendar && t.due_date && !t.deleted && !state.tasks[t.id]?.calendar);
   const tasks = { ...state.tasks }, dirty = { ...state.dirty };
-  list.forEach((t) => { tasks[t.id] = { ...t, updated_at: later(state.tasks[t.id]?.updated_at) }; dirty[t.id] = 'task'; });
+  const today = iso(new Date()), put = (t: Task): Task => { const o = state.tasks[t.id]; return o && !t.done_at && !t.deleted && t.moves === o.moves && o.due_date && t.due_date && o.due_date <= today && t.due_date > o.due_date && t.due_date > today ? { ...t, moves: o.moves + 1 } : t; }; // odložení se počítá jednou za den
+  list.map(put).forEach((t) => { tasks[t.id] = { ...t, updated_at: later(state.tasks[t.id]?.updated_at) }; dirty[t.id] = 'task'; });
   set({ tasks, dirty }); onChange(); wanted.forEach(onCalendar);
 }
 export const patch = (id: string, p: Partial<Task>) => { const t = state.tasks[id]; if (t) putTasks([moved(t, p)]); };
@@ -102,18 +113,18 @@ const stems = (x: string) => new Set(norm(x).split(/[^a-z0-9]+/).filter((w) => w
 export function fixesFor(text: string) {
   const w = stems(text); return (state.settings.fixes ?? []).map((f) => ({ f, n: [...stems(f.veta)].filter((x) => w.has(x)).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 3).map((x) => x.f);
 }
-export function addGroup(name: string): string | null {
+export function addGroup(name: string, kind: Group['kind'] = 'tasks'): string | null {
   const clean = name.trim().slice(0, 60); if (!clean || norm(clean) === 'nezarazene' || norm(clean) === 'souhrn') return null;
   const had = groupsOf().find((g) => norm(g.name) === norm(clean)); if (had) return had.id;
   const before = new Map(groupsOf().map((x) => [x.id, groupHue(x.id)]));
-  const g: Group = { id: uuid(), name: clean, owner: state.user!.id, deleted: false, updated_at: stamp() };
+  const g: Group = { id: uuid(), name: clean, owner: state.user!.id, deleted: false, updated_at: stamp(), kind };
   set({ groups: { ...state.groups, [g.id]: g }, members: [...state.members, { group_id: g.id, user_id: g.owner }], dirty: { ...state.dirty, [g.id]: 'group' } });
   const colors: Record<string, number> = {}; for (const x of groupsOf()) if (x.id !== g.id) colors[x.id] = before.get(x.id)!; // dosavadní barvy se novou skupinou nezmění
   saveSettings({ colors: { ...state.settings.colors, ...colors }, order: [...groupsOf().map((x) => x.id).filter((x) => x !== g.id), g.id] }); return g.id;
 }
-export function editGroup(id: string, p: Partial<Pick<Group, 'name' | 'deleted'>>) {
+export function editGroup(id: string, p: Partial<Pick<Group, 'name' | 'deleted' | 'kind'>>) {
   const g = state.groups[id]; if (!g) return;
-  if (p.deleted) putTasks(alive().filter((t) => t.group_id === id).map((t) => moved(t, { group_id: null })));
+  if (p.deleted && g.kind === 'list') putTasks(items(id).map((t) => ({ ...t, deleted: true }))); else if (p.deleted) putTasks(alive().filter((t) => t.group_id === id).map((t) => moved(t, { group_id: null })));
   set({ groups: { ...state.groups, [id]: { ...g, ...p, updated_at: later(g.updated_at) } }, dirty: { ...state.dirty, [id]: 'group' } }); onChange();
 }
 export function moveGroup(id: string, by: number) {
@@ -122,7 +133,7 @@ export function moveGroup(id: string, by: number) {
 }
 export function draft(p: Partial<Task> & { title: string }): Task {
   const now = stamp(), s = state.settings;
-  return { id: uuid(), group_id: null, owner: state.user!.id, note: '', priority: s.priority, due_date: null, due_time: null, remind: s.remind, calendar: false, repeat: null, checklist: [], done_at: null, done_by: null, deleted: false, created_at: now, updated_at: now, ...p, title: p.title.trim().slice(0, 500) };
+  return { id: uuid(), group_id: null, owner: state.user!.id, note: '', priority: s.priority, due_date: null, due_time: null, remind: s.remind, calendar: false, repeat: null, checklist: [], done_at: null, done_by: null, deleted: false, created_at: now, updated_at: now, moves: 0, ...p, title: p.title.trim().slice(0, 500) };
 }
 /** Dokončení. U opakovaného úkolu rovnou vznikne další. */
 export function finish(t: Task, done: boolean): Task[] {
@@ -131,7 +142,7 @@ export function finish(t: Task, done: boolean): Task[] {
     const today = iso(new Date()); let next = nextDate(t.repeat, t.due_date ?? today);
     while (next < today) next = nextDate(t.repeat, next);
     const id = derived(t.id, t.due_date ?? 'x'), had = state.tasks[id];
-    if (done && (!had || had.deleted)) out.push({ ...t, id, due_date: next, done_at: null, done_by: null, deleted: false, checklist: t.checklist.map((c) => ({ ...c, d: false })), created_at: stamp() });
+    if (done && (!had || had.deleted)) out.push({ ...t, id, due_date: next, done_at: null, done_by: null, deleted: false, moves: 0, checklist: t.checklist.map((c) => ({ ...c, d: false })), created_at: stamp() });
     if (!done && had && !had.done_at) out.push({ ...had, deleted: true });
   }
   return out;
@@ -152,6 +163,27 @@ export function undo(): boolean {
   if (!before.length) return false;
   putTasks(before.map((b) => b.was ?? { ...state.tasks[b.id], deleted: true })); say('Vráceno zpátky.'); return true;
 }
+
+// ---- nákupní seznam
+/** Přidá položky. Co na seznamu už čeká, nezdvojí, co bylo koupené, vrátí mezi nekoupené. */
+export function buy(names: string[], group = shopList()?.id): string {
+  const id = group ?? addGroup(groupsOf().some((g) => norm(g.name) === 'nakup') ? 'Nákupní seznam' : 'Nákup', 'list')!, had = items(id), put: Task[] = [], now = Date.now();
+  const fresh = [...new Set(names.map((n) => n.trim()).filter(Boolean))].filter((n) => { const old = had.find((t) => norm(t.title) === norm(n)); if (!old) return true; if (old.done_at) put.push({ ...old, done_at: null, done_by: null, created_at: new Date(now).toISOString() }); return false; });
+  put.push(...fresh.map((title, i) => draft({ title, group_id: id, remind: null, priority: 2, created_at: new Date(now + i).toISOString() })));
+  if (!put.length) { const text = names.length === 1 ? `${names[0]} už na seznamu je.` : 'To všechno už na seznamu je.'; say(text); return text; }
+  const text = `Do nákupu: ${put.map((t) => t.title).join(', ')}.`; change(put, text); return text;
+}
+/** Odškrtne položky podle názvů, i v jiném pádě. */
+export function bought(names: string[], group?: string): string {
+  const all = group ? items(group).filter((t) => !t.done_at) : toBuy(), found = new Map<string, Task>(), miss: string[] = [];
+  for (const n of names) { const { hit } = matchItems(n, all); if (hit.length) hit.forEach((t) => found.set(t.id, t)); else miss.push(n); }
+  const list = [...found.values()], no = miss.length ? `Na seznamu není: ${miss.join(', ')}.` : ''; if (!list.length) { say(no || 'Není co odškrtnout.'); return no || 'Není co odškrtnout.'; }
+  const text = [`Odškrtnuto: ${list.map((t) => t.title).join(', ')}.`, no].filter(Boolean).join(' '); change(list.map((t) => ({ ...t, done_at: stamp(), done_by: state.user!.id })), text); return text;
+}
+
+// ---- odkládané úkoly
+export const STUCK = 3;
+export const stuck = () => (state.settings.stuck === false ? [] : sorted(active()).filter((t) => t.moves >= STUCK));
 
 // ---- provedení příkazů z hlasu nebo textu
 export const numbered = () => sorted(active()).slice(0, 80);
@@ -182,7 +214,12 @@ function fields(a: Action, base?: Task): Partial<Task> {
 export const preview = (a: Action, group: string | null = null): Task => draft({ group_id: group, ...fields(a), title: a.title || 'Úkol' });
 export interface Outcome { kind: 'adds' | 'changed' | 'ask' | 'brief' | 'evening' | 'yes' | 'no' | 'undo' | 'message'; adds: Action[]; text: string }
 /** Změny provede hned, nové úkoly vrátí k potvrzení, na smazání se zeptá. */
-export function perform(actions: Action[], opts: { keep?: (id: string) => void; list?: Task[] } = {}): Outcome {
+export function perform(actions: Action[], opts: { keep?: (id: string) => void; list?: Task[]; /** Otevřený nákupní seznam. */ shop?: string } = {}): Outcome {
+  const shop = actions.filter((a) => (a.type === 'buy' || a.type === 'bought') && a.checklist?.length);
+  if (shop.length) {
+    const rest = actions.filter((a) => a.type === 'add' && a.title), names = (k: Action['type']) => shop.filter((a) => a.type === k).flatMap((a) => a.checklist!);
+    const text = [names('buy').length ? buy(names('buy'), opts.shop) : '', names('bought').length ? bought(names('bought'), opts.shop) : ''].filter(Boolean).join(' '); return { kind: rest.length ? 'adds' : 'changed', adds: rest, text };
+  }
   const list = opts.list ?? numbered(), adds = actions.filter((a) => a.type === 'add' && a.title), first = actions[0], out = (kind: Outcome['kind'], text = ''): Outcome => ({ kind, adds, text });
   const today = iso(new Date()), rows = new Map<string, Task>(), says: string[] = []; let del: Task | null = null, question = '';
   for (const a of actions) {
@@ -208,6 +245,7 @@ export function perform(actions: Action[], opts: { keep?: (id: string) => void; 
   say('Nerozuměl jsem. Zkuste to říct jinak.'); return out('message', 'Nerozuměl jsem. Zkuste to říct jinak.');
 }
 export function commitAdds(adds: Action[], group: string | null = null): Task[] {
+  if (group && isList(group)) { if (adds.length) buy(adds.flatMap((a) => (a.checklist?.length ? a.checklist : [a.title!])), group); return []; } // z nákupního seznamu, třeba vyfocený lístek
   const made = adds.map((a) => preview(a, group)); if (!made.length) return [];
   change(made, made.length === 1 ? `Přidáno: ${made[0].title}, ${groupName(made[0].group_id)}` : `Přidáno ${tasksWord(made.length)}`); return made;
 }

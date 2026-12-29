@@ -1,7 +1,7 @@
 import { DESKTOP, transcribeHere, forgetWidget, useServer, useWidgetServer, type Heard } from './device';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { CLOUD, SUPABASE_KEY, SUPABASE_URL } from '../config';
-import { fixesFor, addGroup, commitAdds, get, groupsOf, numbered, open, say, set, whenChanged } from './store';
+import { fixesFor, addGroup, commitAdds, get, groupsOf, numbered, taskGroups, toBuy, open, say, set, whenChanged } from './store';
 import { addDays, iso, SHORT, weekday } from './dates';
 import type { Action, Group, Member, Task } from './types';
 
@@ -85,9 +85,9 @@ export async function invite(group: string): Promise<string> { await sync(); con
 export async function join(code: string): Promise<string> { const { data, error } = await db!.rpc('accept_invite', { c: code }); if (error) throw new Error(error.message); await sync(); return data as string; }
 export async function leave(group: string) { const { error } = await db!.from('group_members').delete().eq('group_id', group).eq('user_id', get().user!.id); if (error) throw new Error(error.message); await sync(); }
 
-export function context(extra: { pending?: Action[]; current?: number } = {}, list = numbered()) {
+export function context(extra: { pending?: Action[]; current?: number; v_nakupu?: boolean } = {}, list = numbered()) {
   const now = new Date(), today = iso(now), t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  return { dnes: today, den: SHORT[weekday(today)], cas: t, groups: groupsOf().map((g) => g.name), slovnik: get().settings.words ?? [], ukoly: list.map((x, i) => ({ task: i + 1, title: x.title, group: x.group_id ? get().groups[x.group_id]?.name : null, date: x.due_date, time: x.due_time })), ...extra };
+  return { dnes: today, den: SHORT[weekday(today)], cas: t, groups: taskGroups().map((g) => g.name), nakup: toBuy().slice(0, 100).map((t) => t.title), slovnik: get().settings.words ?? [], ukoly: list.map((x, i) => ({ task: i + 1, title: x.title, group: x.group_id ? get().groups[x.group_id]?.name : null, date: x.due_date, time: x.due_time })), ...extra };
 }
 /** Úkoly přečtené z fotky. Uloží se až po potvrzení, fotka na serveru nezůstává. */
 export async function readPhoto(image: string): Promise<Action[]> {
@@ -97,6 +97,33 @@ export async function readPhoto(image: string): Promise<Action[]> {
   const { data, error } = await Promise.race([db.functions.invoke('porozumet', { body: { images: [image], context: { groups, dnes, cas } } }), stop]);
   if (error) { let m = ''; try { m = (await (error as any).context.json()).error; } catch { /* nic */ } throw new Error(m || 'Fotku se nepovedlo přečíst. Zkuste to znovu.'); }
   return ((data?.actions ?? []) as Action[]).filter((a) => a.type === 'add' && a.title);
+}
+/** Vysypaná hlava: dlouhá nahrávka nebo text na úkoly. */
+export async function dump(from: { text: string } | Heard): Promise<{ text: string; actions: Action[] | null; error?: string }> {
+  const fake = import.meta.env.VITE_LOCAL && (window as any).zkouskaHlava; if (fake) return fake(from); // jen pro testy
+  if (!db) return { text: '', actions: null, error: 'Tohle potřebuje přihlášení.' }; if (!navigator.onLine) return { text: '', actions: null, error: 'Tohle potřebuje internet. Nahrávku si zatím pamatuju, zkuste to znovu, až budete připojený.' };
+  const { groups, nakup, slovnik, dnes, cas, den } = context({}, []), sound = 'audio' in from && from.audio, stop = new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 140_000));
+  try {
+    const { data, error } = await Promise.race([db.functions.invoke('porozumet', { body: { hlava: true, ...(sound ? { audio: from.audio, mime: (from as Heard).mime } : { text: from.text }), context: { groups, nakup, slovnik, dnes, cas, den } } }), stop]);
+    if (error) { let m = ''; try { m = (await (error as any).context.json()).error; } catch { /* nic */ } return { text: '', actions: null, error: m || 'Server teď neodpovídá. Zkuste to znovu, nahrávka se neztratila.' }; }
+    return data.actions ? data : { ...data, error: 'Roztřídit se to teď nepovedlo. Zkuste to znovu.' };
+  } catch { return { text: '', actions: null, error: 'Trvá to moc dlouho. Zkuste to znovu, nahrávka se neztratila.' }; }
+}
+/** Návrh, jak odkládaný úkol rozdělit na malé kroky. Bez internetu nic nenavrhne. */
+export async function steps(title: string, note: string): Promise<string[]> {
+  const fake = import.meta.env.VITE_LOCAL && (window as any).zkouskaKroky; if (fake) return fake(title); // jen pro testy
+  if (!db || !navigator.onLine) return []; const stop = new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 25_000));
+  try { const { data, error } = await Promise.race([db.functions.invoke('porozumet', { body: { kroky: { title, note } } }), stop]); return error ? [] : (data?.kroky ?? []); } catch { return []; }
+}
+/** Je zapnuté posílání e-mailů pro zapomenuté heslo? */
+export async function canReset(): Promise<boolean> { if (!db) return false; try { return !!(await (await fetch(`${SUPABASE_URL}/functions/v1/ai/stav`)).json()).obnova; } catch { return false; } }
+const why = (m: string) => /expired|invalid|not found/i.test(m) ? 'Kód nesedí nebo už neplatí. Nechte si poslat nový.' : /different from the old/i.test(m) ? 'Tohle heslo už máte. Zvolte jiné.' : /at least|weak/i.test(m) ? 'Heslo musí mít aspoň 8 znaků.' : /rate limit|security purposes|seconds/i.test(m) ? 'E-mail jste si nechal poslat před chvílí. Zkuste to za pár minut.' : /reauthenticat|nonce/i.test(m) ? 'Odhlaste se, znovu se přihlaste a pak heslo změňte.' : /fetch|network/i.test(m) ? 'Nejde se připojit k internetu.' : 'Nepovedlo se to. Zkuste to za chvíli.';
+export async function sendCode(email: string): Promise<string> { const { error } = await db!.auth.resetPasswordForEmail(email); return error ? why(error.message) : ''; }
+export async function newPassword(password: string): Promise<string> { const { error } = await db!.auth.updateUser({ password }); return error ? why(error.message) : ''; }
+/** Kód z e-mailu rovnou přihlásí, heslo se změní hned potom. */
+export async function resetWith(email: string, code: string, password: string): Promise<string> {
+  const { error } = await db!.auth.verifyOtp({ email, token: code.replace(/\D/g, ''), type: 'recovery' }); if (error) return why(error.message);
+  const e = await newPassword(password); say(e ? `Jste přihlášený, ale nové heslo se neuložilo. ${e} Změníte ho v Nastavení.` : 'Nové heslo platí.'); return '';
 }
 /** Adresa, přes kterou se k úkolům dostane Claude, ChatGPT nebo Gemini. */
 export async function assistant(typ: 'stav' | 'novy' | 'zrusit'): Promise<{ ma: boolean; pouzito?: string | null; url?: string }> {
@@ -118,7 +145,7 @@ export async function ask(body: { text?: string; alt?: string; audio?: string; m
 
 function sample() {
   if (Object.keys(get().tasks).length || groupsOf().length) return; const d = (n: number) => addDays(iso(new Date()), n);
-  ['Práce', 'Domov', 'Pošta'].forEach(addGroup);
+  ['Práce', 'Domov', 'Pošta'].forEach((g) => addGroup(g));
   commitAdds([{ type: 'add', title: 'Zavolat instalatérovi', group: 'Domov', priority: 3, date: d(0), time: '21:30' }, { type: 'add', title: 'Nakoupit na zítra', group: 'Domov', date: d(0), checklist: ['Mléko', 'Chleba'] }, { type: 'add', title: 'Poslat podklady kolegovi', group: 'Práce', date: d(1), time: '10:00' }, { type: 'add', title: 'Připravit prezentaci', group: 'Práce', priority: 3, date: d(4), time: '09:00' }, { type: 'add', title: 'Zabalit balík k odeslání', group: 'Pošta', priority: 3, date: d(-1) }, { type: 'add', title: 'Vynést koš', group: 'Domov', date: d(2), time: '19:00', repeat: 'weekly' }]);
   say('Tohle jsou ukázkové úkoly, můžete je smazat.');
 }

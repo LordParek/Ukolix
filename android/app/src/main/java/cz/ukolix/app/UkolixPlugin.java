@@ -428,6 +428,67 @@ public class UkolixPlugin extends Plugin {
     }
 
     /** Vysune klávesnici k políčku, které si stránka právě vybrala. */
+    /** Nabídne přidání dlaždice do rychlého panelu. Umí to Android 13 a novější. */
+    @PluginMethod
+    public void addTile(PluginCall call) {
+        JSObject out = new JSObject();
+        if (android.os.Build.VERSION.SDK_INT < 33) {
+            call.resolve(out.put("result", "rucne"));
+            return;
+        }
+        android.app.StatusBarManager m = getContext().getSystemService(android.app.StatusBarManager.class);
+        m.requestAddTileService(new android.content.ComponentName(getContext(), DictateTile.class), getContext().getString(R.string.tile_label), android.graphics.drawable.Icon.createWithResource(getContext(), R.drawable.ic_tile_mic), getContext().getMainExecutor(),
+            (r) -> call.resolve(out.put("result", r == 2 ? "pridana" : r == 1 ? "je" : r == 0 ? "ne" : "rucne")));
+    }
+
+    /** Záloha do Stažených souborů, složka Úkolix. Nechá jen několik posledních. */
+    @PluginMethod
+    public void saveBackup(PluginCall call) {
+        String name = call.getString("name", ""), json = call.getString("json", "");
+        int keep = Math.max(2, call.getInt("keep", 8));
+        if (!name.matches("Ukolix-zaloha-[0-9-]{10}[.]json") || json.isEmpty()) {
+            call.reject("Neplatná záloha.");
+            return;
+        }
+        new Thread(() -> {
+            JSObject out = new JSObject();
+            try {
+                byte[] data = json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                if (android.os.Build.VERSION.SDK_INT < 29) {
+                    java.io.File dir = getContext().getExternalFilesDir("zalohy");
+                    try (java.io.OutputStream o = new java.io.FileOutputStream(new java.io.File(dir, name))) {
+                        o.write(data);
+                    }
+                    call.resolve(out.put("where", "složka aplikace Úkolix"));
+                    return;
+                }
+                ContentResolver r = getContext().getContentResolver();
+                Uri all = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                ContentValues v = new ContentValues();
+                v.put("_display_name", name);
+                v.put("mime_type", "application/json");
+                v.put("relative_path", "Download/Ukolix/");
+                v.put("is_pending", 1);
+                Uri to = r.insert(all, v);
+                try (java.io.OutputStream o = r.openOutputStream(to)) {
+                    o.write(data);
+                } catch (Exception e) {
+                    r.delete(to, null, null);
+                    throw e;
+                }
+                ContentValues done = new ContentValues();
+                done.put("is_pending", 0);
+                r.update(to, done, null, null);
+                try (Cursor c = r.query(all, new String[] { "_id" }, "relative_path = ? AND _display_name LIKE ?", new String[] { "Download/Ukolix/", "Ukolix-zaloha-%" }, "date_added DESC, _id DESC")) {
+                    for (int n = 0; c != null && c.moveToNext(); n++) if (n >= keep) r.delete(ContentUris.withAppendedId(all, c.getLong(0)), null, null);
+                }
+                call.resolve(out.put("where", "Stažené soubory, složka Ukolix"));
+            } catch (Exception e) {
+                call.reject("Zálohu se nepovedlo uložit.");
+            }
+        }).start();
+    }
+
     static final String SHARED_PHOTO = "sdilena-fotka";
 
     /** Vydá sdílenou fotku jednou a hned ji smaže. */

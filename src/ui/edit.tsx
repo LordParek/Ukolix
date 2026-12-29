@@ -1,7 +1,7 @@
 // Úprava nového úkolu ještě před uložením: co diktování přečetlo špatně, se tady přepne ručně.
 import { useEffect, useState } from 'react';
 import { addDays, iso, repeatLabel, weekday, whenLabel } from '../core/dates';
-import { groupHue, groupName, groupsOf, learn, useStore } from '../core/store';
+import { groupHue, groupName, taskGroups, learn, useStore } from '../core/store';
 import { PRIO, type Action, type Task } from '../core/types';
 import { Grow, num, opt, Phones, REMIND, Switch } from './bits';
 
@@ -14,7 +14,7 @@ export function AddEdit({ t, a, set }: { t: Task; a: Action; set: (p: Partial<Ac
     <textarea className="in h2 ghost" rows={1} style={{ fieldSizing: 'content' } as object} aria-label="Název nového úkolu" value={title} maxLength={500} onChange={(e) => { const v = e.target.value.replace(/\n/g, ' '); setTitle(v); if (v.trim()) set({ title: v }); }} onFocus={(e) => { e.currentTarget.dataset.was = t.title; }} onBlur={(e) => { if (!title.trim()) setTitle(t.title); else learn(e.currentTarget.dataset.was || t.title, title); }} />
     <label className="line top"><span className="mut">Popis</span><Grow className="in ghost nt" aria-label="Popis nového úkolu" placeholder="žádný, ťuknutím přidáte" value={note} onChange={(e) => { setNote(e.target.value); set({ note: e.target.value }); }} /></label>
     <Phones text={`${title}\n${note}`} />
-    <label className="line"><span className="mut">Skupina</span><span className={`gt pick ${hue === null ? 'no' : ''}`} style={hue === null ? undefined : { '--h': hue } as React.CSSProperties}><select aria-label="Skupina" value={t.group_id ?? ''} onChange={(e) => set({ group: e.target.value ? groupName(e.target.value) : '' })}><option value="">Nezařazené</option>{groupsOf(s).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></span></label>
+    <label className="line"><span className="mut">Skupina</span><span className={`gt pick ${hue === null ? 'no' : ''}`} style={hue === null ? undefined : { '--h': hue } as React.CSSProperties}><select aria-label="Skupina" value={t.group_id ?? ''} onChange={(e) => set({ group: e.target.value ? groupName(e.target.value) : '' })}><option value="">Nezařazené</option>{taskGroups(s).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></span></label>
     <label className="line"><span className="mut">Priorita</span><select aria-label="Priorita" className={`p${t.priority}`} value={t.priority} onChange={(e) => set({ priority: +e.target.value })}>{[3, 2, 1].map((p) => <option key={p} value={p}>{PRIO[p]}</option>)}</select></label>
     <button className="line" aria-expanded={open} onClick={() => setOpen(!open)}><span className="mut">Termín</span><b>{whenLabel(t, today)}<i className={`caret ${open ? 'up' : ''}`} /></b></button>
     {open && <div className="stack" style={{ gap: 8, paddingBottom: 12 }}><div className="chips"><button className="chip" aria-pressed={t.due_date === today} onClick={() => due(today)}>Dnes</button><button className="chip" aria-pressed={t.due_date === tomorrow} onClick={() => due(tomorrow)}>Zítra</button><button className="chip" aria-pressed={!t.due_date} onClick={() => due(null)}>Bez termínu</button></div>

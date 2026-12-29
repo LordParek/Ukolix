@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="widget_small">Počet dnešních úkolů a mikrofon</string><string name="widget_big">Dnešní úkoly k odškrtnutí</string><string name="shortcut_dictate">Diktovat</string></resources>
+<resources><string name="widget_small">Počet dnešních úkolů a mikrofon</string><string name="widget_big">Dnešní úkoly k odškrtnutí</string><string name="tile_label">Úkolix diktovat</string><string name="shortcut_dictate">Diktovat</string></resources>

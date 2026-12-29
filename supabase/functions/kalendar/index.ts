@@ -6,7 +6,7 @@ const URL_ = env("SUPABASE_URL"), HERE = `${URL_}/functions/v1/kalendar`, ID = e
 const adminKey = () => { try { const k = JSON.parse(env("SUPABASE_SECRET_KEYS")); return (k.default ?? Object.values(k)[0]) as string; } catch { return env("SUPABASE_SERVICE_ROLE_KEY"); } };
 const admin = createClient(URL_, adminKey(), { auth: { persistSession: false } });
 // Jen kalendář, který si Úkolix sám založí. Do ostatních kalendářů člověka nevidí.
-const SCOPE = "openid email https://www.googleapis.com/auth/calendar.app.created", API = "https://www.googleapis.com/calendar/v3";
+const SCOPE = "openid email https://www.googleapis.com/auth/calendar.app.created", DISK = "https://www.googleapis.com/auth/drive.file", API = "https://www.googleapis.com/calendar/v3"; // na Disku vidí jen soubory, které sám vytvořil
 const cors = (req: Request) => ({ "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": req.headers.get("Access-Control-Request-Headers") ?? "authorization, x-client-info, apikey, content-type" });
 const text = (t: string, status = 200) => new Response(t, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 class Say extends Error {}
@@ -35,8 +35,8 @@ async function back(q: URLSearchParams) {
   if (!ok || !j.refresh_token) { console.error("google token", j.error); return text("Google propojení nepotvrdil. Zkuste to v Úkolixu znovu.", 400); }
   if (!String(j.scope ?? "").includes("calendar.app.created")) return text("Chybí povolení ke kalendáři. Zkuste to znovu a nechte políčko u kalendáře zaškrtnuté.", 400);
   let email = ""; try { email = JSON.parse(new TextDecoder().decode(un64(j.id_token.split(".")[1]))).email ?? ""; } catch { /* jen na ukázání */ }
-  const had = await link(user); await store(user, { google_token: await seal(j.refresh_token), google_email: email, google_calendar: had?.google_email === email ? had.google_calendar : null });
-  return text("Hotovo, Google kalendář je propojený. Tohle okno zavřete a vraťte se do Úkolixu.");
+  const had = await link(user); await store(user, { google_token: await seal(j.refresh_token), google_email: email, google_calendar: had?.google_email === email ? had.google_calendar : null, google_drive: String(j.scope ?? "").includes(DISK) });
+  return text("Hotovo, Google je propojený. Tohle okno zavřete a vraťte se do Úkolixu.");
 }
 
 // ---- odběr kalendáře (iPhone, Outlook…)
@@ -56,11 +56,24 @@ async function ics(key: string) {
 }
 
 // ---- zápis do Googlu. Vychází se vždy z databáze, takže dvě zařízení nic nezdvojí ani nepřepíšou starším.
-async function write(user: string, mine: ReturnType<typeof createClient>, ids: string[], zone: string) {
-  const l = await link(user); if (!l?.google_token) throw new Say("Google kalendář není propojený.");
+async function access(user: string) {
+  const l = await link(user); if (!l?.google_token) throw new Say("Google není propojený.");
   let refresh: string; try { refresh = await unseal(l.google_token); } catch { throw new Say("Propojení s Googlem přestalo platit. Propojte ho znovu."); }
   const { ok, j } = await token({ grant_type: "refresh_token", refresh_token: refresh });
   if (!ok) { if (j.error === "invalid_grant") { await store(user, { google_token: null }); throw new Say("Propojení s Googlem přestalo platit. Propojte ho znovu."); } throw new Error(`google ${j.error}`); }
+  return { l, j };
+}
+/** Záloha na Google Disk do složky Úkolix zálohy. Nechává osm posledních. */
+async function backup(user: string, name: string, data: string) {
+  const { l, j } = await access(user); if (!l.google_drive) throw new Say("Google Disk není povolený. Zapněte ho v Nastavení.");
+  const D = "https://www.googleapis.com/drive/v3/files", go = async (url: string, o: RequestInit = {}) => { const r = await fetch(url, { ...o, headers: { Authorization: `Bearer ${j.access_token}`, ...o.headers } }); if (r.ok) return r.status === 204 ? {} : await r.json(); const t = await r.text(); console.error("disk", r.status, t.slice(0, 200)); throw new Say(/SERVICE_DISABLED|accessNotConfigured/.test(t) ? "V Google Cloud ještě není zapnuté Google Drive API." : /storageQuota/.test(t) ? "Google Disk je plný." : "Zálohu na Google Disk se nepovedlo uložit."); };
+  const list = (q: string) => go(`${D}?${new URLSearchParams({ q, fields: "files(id,name)", orderBy: "name desc", pageSize: "100" })}`), dir = (await list("mimeType='application/vnd.google-apps.folder' and name='Úkolix zálohy' and trashed=false")).files[0]?.id ?? (await go(D, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Úkolix zálohy", mimeType: "application/vnd.google-apps.folder" }) })).id;
+  const had = (await list(`'${dir}' in parents and trashed=false`)).files as { id: string; name: string }[], cut = "ukolix" + crypto.randomUUID().replace(/-/g, "");
+  await go("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", { method: "POST", headers: { "Content-Type": `multipart/related; boundary=${cut}` }, body: `--${cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [dir], mimeType: "application/json" })}\r\n--${cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${data}\r\n--${cut}--` });
+  for (const f of [...had.filter((x) => x.name === name), ...had.filter((x) => x.name !== name).slice(7)]) await go(`${D}/${f.id}`, { method: "DELETE" }).catch(() => {}); // stará až po úspěšném uložení nové
+}
+async function write(user: string, mine: ReturnType<typeof createClient>, ids: string[], zone: string) {
+  const { l, j } = await access(user);
   const call = (method: string, path: string, body?: unknown) => fetch(API + path, { method, headers: { Authorization: `Bearer ${j.access_token}`, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const create = async () => { const r = await call("POST", "/calendars", { summary: "Úkolix", timeZone: zone }); if (!r.ok) throw new Error(`kalendář ${r.status} ${(await r.text()).slice(0, 200)}`); const id = (await r.json()).id; await store(user, { google_calendar: id }); return id as string; };
   let cal: string = l.google_calendar ?? ""; if (cal) { const r = await call("GET", `/calendars/${encodeURIComponent(cal)}`); if (r.status === 404 || r.status === 410) cal = ""; } if (!cal) cal = await create();
@@ -84,10 +97,11 @@ Deno.serve(async (req) => {
     const auth = req.headers.get("Authorization") ?? "", mine = createClient(URL_, req.headers.get("apikey") ?? "", { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
     const { data } = await mine.auth.getUser(auth.replace("Bearer ", "")); if (!data.user) return reply({ error: "Nejste přihlášený." }, 401); const user = data.user.id;
     const b = await req.json();
-    if (b.typ === "stav") { const l = await link(user); return reply({ moznost: !!(ID && SECRET), google: !!l?.google_token, email: l?.google_email ?? "", ics: l?.ics_key ? `${HERE}?ics=${l.ics_key}` : "" }); }
-    if (b.typ === "google") { if (!ID || !SECRET) throw new Say("Přihlášení přes Google ještě není zapnuté."); return reply({ url: "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({ client_id: ID, redirect_uri: HERE, response_type: "code", scope: SCOPE, access_type: "offline", prompt: "consent select_account", state: await state(user) }) }); }
+    if (b.typ === "stav") { const l = await link(user); return reply({ moznost: !!(ID && SECRET), google: !!l?.google_token, email: l?.google_email ?? "", disk: !!l?.google_token && !!l?.google_drive, ics: l?.ics_key ? `${HERE}?ics=${l.ics_key}` : "" }); }
+    if (b.typ === "google") { if (!ID || !SECRET) throw new Say("Přihlášení přes Google ještě není zapnuté."); return reply({ url: "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({ client_id: ID, redirect_uri: HERE, response_type: "code", scope: b.disk || (await link(user))?.google_drive ? `${SCOPE} ${DISK}` : SCOPE, access_type: "offline", prompt: "consent select_account", state: await state(user) }) }); }
     if (b.typ === "zapsat") { const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).filter((x: unknown) => typeof x === "string" && /^[0-9a-f-]{36}$/.test(x)))].slice(0, 20) as string[]; let zone = "Europe/Prague"; try { zone = new Intl.DateTimeFormat("cs", { timeZone: String(b.zona) }).resolvedOptions().timeZone; } catch { /* výchozí */ } if (ids.length) await write(user, mine, ids, zone); return reply({ ok: true }); }
-    if (b.typ === "odpojit") { const l = await link(user); if (l?.google_token) { try { await fetch("https://oauth2.googleapis.com/revoke", { method: "POST", body: new URLSearchParams({ token: await unseal(l.google_token) }) }); } catch { /* stačí zapomenout */ } await store(user, { google_token: null }); } return reply({ ok: true }); }
+    if (b.typ === "zaloha") { if (typeof b.data !== "string" || b.data.length > 20_000_000 || !/^Ukolix-zaloha-\d{4}-\d\d-\d\d\.json$/.test(b.nazev)) return reply({ error: "Neplatná záloha." }, 400); await backup(user, b.nazev, b.data); return reply({ ok: true }); }
+    if (b.typ === "odpojit") { const l = await link(user); if (l?.google_token) { try { await fetch("https://oauth2.googleapis.com/revoke", { method: "POST", body: new URLSearchParams({ token: await unseal(l.google_token) }) }); } catch { /* stačí zapomenout */ } await store(user, { google_token: null, google_drive: false }); } return reply({ ok: true }); }
     if (b.typ === "ics") { const l = await link(user), key = l?.ics_key && !b.nova ? l.ics_key : [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, "0")).join(""); if (key !== l?.ics_key) await store(user, { ics_key: key }); return reply({ ics: `${HERE}?ics=${key}` }); }
     if (b.typ === "ics-zrusit") { await store(user, { ics_key: null }); return reply({ ok: true }); }
     return reply({ error: "Neznámý požadavek." }, 400);

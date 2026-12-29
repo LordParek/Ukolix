@@ -5,8 +5,10 @@ export interface Task {
   id: string; group_id: string | null; owner: string; title: string; note: string; priority: 1 | 2 | 3;
   due_date: string | null; due_time: string | null; remind: number | null; calendar: boolean; repeat: Repeat | null;
   checklist: Check[]; done_at: string | null; done_by: string | null; deleted: boolean; created_at: string; updated_at: string;
+  /** Kolikrát se úkol odložil na pozdější den. Po odpovědi, co s ním, začíná znovu od nuly. */
+  moves: number;
 }
-export interface Group { id: string; name: string; owner: string; deleted: boolean; updated_at: string }
+export interface Group { id: string; name: string; owner: string; deleted: boolean; updated_at: string; /** list = nákupní seznam: jen položky k odškrtnutí. */ kind: 'tasks' | 'list' }
 export interface Member { group_id: string; user_id: string }
 export interface Fix { veta: string; ukol: { title: string; group?: string; priority?: number } }
 export interface Settings {
@@ -26,11 +28,15 @@ export interface Settings {
   /** Barvy skupin, které si člověk vybral. */
   colors?: Record<string, number>;
   /** Google kalendář propojený přihlášením. Klíče má jen server. */
-  gcal?: { linked: boolean; email?: string } | null;
+  gcal?: { linked: boolean; email?: string; disk?: boolean } | null;
+  /** Hlídat úkoly, které se pořád odkládají. */
+  stuck?: boolean;
+  /** Poslední záloha na Google Disk. */
+  diskAt?: string;
 }
 /** Co má aplikace udělat. Stejný tvar vrací umělá inteligence i rozbor přímo v zařízení. */
 export interface Action {
-  type: 'add' | 'update' | 'done' | 'undone' | 'delete' | 'brief' | 'evening' | 'undo' | 'yes' | 'no' | 'keep' | 'ask' | 'unknown';
+  type: 'add' | 'update' | 'done' | 'undone' | 'delete' | 'brief' | 'evening' | 'undo' | 'yes' | 'no' | 'keep' | 'ask' | 'unknown' | 'buy' | 'bought';
   task?: number | null; title?: string | null; note?: string | null; group?: string | null; priority?: number | null;
   date?: string | null; time?: string | null; clear_date?: boolean; remind?: number | null; calendar?: boolean | null;
   repeat?: string | null; repeat_days?: number[] | null; repeat_day?: number | null; checklist?: string[] | null; question?: string | null;

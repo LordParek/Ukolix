@@ -13,7 +13,7 @@ interface Native {
   listen(o: { language: string }): Promise<void>; stopListening(): Promise<void>; cancelListening(): Promise<void>;
   callNumber(o: { number: string }): Promise<void>; speak(o: { text: string }): Promise<void>; hush(): Promise<void>;
   setWidget(o: { json: string; colors?: string }): Promise<void>; takeQueue(): Promise<{ queue: string; back?: string }>; setWidgetKey(o: { url: string; key: string; owner: string }): Promise<void>; widgetOwner(): Promise<{ owner: string; key: string }>;
-  calendars(o: { ask: boolean }): Promise<{ granted: boolean; list: PhoneCalendar[] }>; openAppSettings(): Promise<void>; keyboard(): Promise<void>; bars(o: { dark: boolean }): Promise<void>; sharedPhoto(): Promise<{ data: string }>;
+  calendars(o: { ask: boolean }): Promise<{ granted: boolean; list: PhoneCalendar[] }>; openAppSettings(): Promise<void>; keyboard(): Promise<void>; bars(o: { dark: boolean }): Promise<void>; sharedPhoto(): Promise<{ data: string }>; saveBackup(o: { name: string; json: string; keep: number }): Promise<{ where: string }>; addTile(): Promise<{ result: 'pridana' | 'je' | 'ne' | 'rucne' }>;
   saveEvent(o: { id?: string; calendar?: string; title: string; note: string; start: number; end: number; allDay: boolean }): Promise<{ id: string }>; removeEvent(o: { id: string }): Promise<void>;
   latest(): Promise<{ tag: string }>; prepareContent(o: { tag: string }): Promise<{ result: 'ok' | 'instalace' | 'vadna' }>; applyContent(): Promise<void>; contentOk(): Promise<void>; prepareUpdate(o: { tag: string }): Promise<void>; canInstall(): Promise<{ ok: boolean }>; update(o: { tag: string }): Promise<{ allow?: boolean }>; addListener(e: 'update', f: (d: { percent?: number }) => void): Promise<PluginListenerHandle>;
   addListener(e: 'speech', f: (d: { text?: string; final?: boolean; error?: string; level?: number }) => void): Promise<PluginListenerHandle>;
@@ -38,7 +38,9 @@ function androidEar(on: { text(t: string): void; level(n: number): void }): Ear 
   })();
   return { result, stop: () => { native.stopListening(); setTimeout(() => done({ text: last }), 2500); }, cancel: () => { native.cancelListening(); done({ text: '' }); } };
 }
-function microphone(on: { level(n: number): void }): Ear {
+/** Dlouhá nahrávka: ticho ji neukončí, skončí tlačítkem nebo po pěti minutách. */
+export const record = (on: { level(n: number): void }): Ear => microphone(on, true);
+function microphone(on: { level(n: number): void }, long = false): Ear {
   let done!: (h: Heard) => void, rec: MediaRecorder | undefined, stream: MediaStream | undefined, ctx: AudioContext | undefined, raf = 0, quit = false, over = false;
   const result = new Promise<Heard>((r) => { done = (h) => { if (over) return; over = true; clearInterval(raf); stream?.getTracks().forEach((t) => t.stop()); ctx?.close(); r(h); }; });
   const stop = () => { if (rec?.state === 'recording') rec.stop(); else if (!rec) { quit = true; done({ text: '' }); } };
@@ -47,7 +49,7 @@ function microphone(on: { level(n: number): void }): Ear {
     catch { done({ text: '', error: import.meta.env.VITE_DEMO ? 'Zkušební verze mikrofon nemá. Větu napište, jako byste ji řekl.' : 'Nemám přístup k mikrofonu. Povolte ho v nastavení.' }); return; }
     if (quit) { stream.getTracks().forEach((t) => t.stop()); return; }
     const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported(m)) ?? '', parts: Blob[] = [];
-    rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: DESKTOP ? 96000 : 32000 });
+    rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: DESKTOP && !long ? 96000 : 32000 });
     rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
     let spoke = false;
     rec.onstop = async () => {
@@ -62,6 +64,7 @@ function microphone(on: { level(n: number): void }): Ear {
       an.getFloatTimeDomainData(buf); let sum = 0; for (const v of buf) sum += v * v; const rms = Math.sqrt(sum / buf.length), now = Date.now();
       if (now - t0 < 300) floor = Math.max(0.004, Math.min(0.02, rms)); on.level(Math.min(1, rms * 9));
       if (rms > Math.max(0.012, floor * 2.2)) { if (now - t0 > 250) spoke = true; quiet = now; }
+      if (long) { if (now - t0 > 300_000) stop(); return; }
       if ((spoke && now - quiet > 1400) || (!spoke && now - t0 > 8000) || now - t0 > 45_000) stop();
     }, 50);
   })();
@@ -205,7 +208,7 @@ async function look(ask: boolean): Promise<boolean> {
   setCal({ known: true, granted, list, chosen, error: granted && !list.length ? 'V telefonu není žádný kalendář, do kterého by šlo zapisovat. Přidejte v nastavení telefonu účet Google.' : '' }); return granted && !!chosen;
 }
 // ---- přímo do Google kalendáře, z kteréhokoli zařízení
-export interface Link { moznost: boolean; google: boolean; email: string; ics: string }
+export interface Link { moznost: boolean; google: boolean; email: string; ics: string; disk?: boolean }
 /** Server, který drží propojení. Dosadí ho sync.ts, aby se soubory nezacyklily. */
 let server: (body: object) => Promise<any> = async () => { throw new Error('Bez přihlášení to nejde.'); };
 export const useServer = (f: typeof server) => { server = f; };
@@ -213,7 +216,7 @@ export const calendarServer = (body: object) => server(body);
 /** Zjistí stav propojení a sladí s ním nastavení. */
 export async function googleState(): Promise<Link> {
   const l: Link = await server({ typ: 'stav' }), had = get().settings.gcal;
-  if (l.google !== !!had?.linked || (l.google && l.email !== had?.email)) { if (!l.google) localStorage.removeItem(keep('google')); saveSettings({ gcal: l.google ? { linked: true, email: l.email } : null }); if (l.google) soon(); } return l;
+  if (l.google !== !!had?.linked || (l.google && (l.email !== had?.email || !!l.disk !== !!had?.disk))) { if (!l.google) localStorage.removeItem(keep('google')); saveSettings({ gcal: l.google ? { linked: true, email: l.email, disk: !!l.disk } : null }); if (l.google) soon(); } return l;
 }
 export async function unlinkGoogle() { await server({ typ: 'odpojit' }); localStorage.removeItem(keep('google')); saveSettings({ gcal: null }); setCal({ written: 0, skipped: 0, error: '' }); }
 async function toGoogle() {
