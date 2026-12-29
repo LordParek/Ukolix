@@ -8,6 +8,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        Content.start(this);
         registerPlugin(UkolixPlugin.class);
         boolean again = savedInstanceState != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         if (Intent.ACTION_SEND.equals(getIntent().getAction())) setIntent(again ? new Intent(Intent.ACTION_MAIN) : shared(getIntent()));

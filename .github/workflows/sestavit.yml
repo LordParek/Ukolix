@@ -63,6 +63,7 @@ jobs:
     needs: testy
     runs-on: ubuntu-latest
     outputs: { podepsano: "${{ steps.apk.outputs.podepsano }}" }
+    env: { VERSION_CODE: "${{ github.run_number }}" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -85,13 +86,13 @@ jobs:
           export KEYSTORE_FILE="$RUNNER_TEMP/ukolix.jks"
           cd android && ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../Ukolix-Android.apk
+          cd .. && bash podepsat-obsah.sh "$KEYSTORE_FILE" ukolix
           echo "podepsano=1" >> "$GITHUB_OUTPUT"
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_PASSWORD }}
-          VERSION_CODE: ${{ github.run_number }}
       - uses: actions/upload-artifact@v7
-        with: { name: android, path: Ukolix-Android.apk, if-no-files-found: error }
+        with: { name: android, path: "Ukolix-*", if-no-files-found: error }
   vydat:
     needs: [windows, android]
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' # nové verze jen na pokyn, úpravy se sbírají
@@ -102,7 +103,7 @@ jobs:
       # Android se vydává jen podepsaný, jinak by nešel později aktualizovat.
       - run: |
           files=(Ukolix-Windows.exe Ukolix-Windows.exe.blockmap latest.yml); note="Do počítače Ukolix-Windows.exe."
-          if [ "$PODEPSANO" = 1 ]; then files+=(Ukolix-Android.apk); note="$note Do telefonu Ukolix-Android.apk."; fi
+          if [ "$PODEPSANO" = 1 ]; then files+=(Ukolix-Android.apk Ukolix-Obsah.zip Ukolix-Obsah.podpis); note="$note Do telefonu Ukolix-Android.apk."; fi
           gh api "repos/$GITHUB_REPOSITORY/contents/src/novinky.json?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" > novinky.json; note="$note"$'\n\n'"Co je nového:"$'\n'"$(jq -r '.[0].items[] | "- " + .' novinky.json)"
           gh release create "v1.0.${{ github.run_number }}" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Úkolix 1.0.${{ github.run_number }}" --notes "$note" --latest
         env: { GH_TOKEN: "${{ github.token }}", PODEPSANO: "${{ needs.android.outputs.podepsano }}" }

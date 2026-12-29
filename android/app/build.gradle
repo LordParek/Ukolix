@@ -23,6 +23,7 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    buildFeatures { buildConfig true }
     signingConfigs {
         release {
             if (System.getenv("KEYSTORE_FILE")) {

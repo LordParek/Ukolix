@@ -481,6 +481,69 @@ public class UkolixPlugin extends Plugin {
         }).start();
     }
 
+    @Override
+    public void load() {
+        if (Content.trial(getContext())) watch();
+    }
+
+    /** Připraví výměnu obsahu bez instalace. Výsledek: ok, instalace, vadna. */
+    @PluginMethod
+    public void prepareContent(PluginCall call) {
+        String tag = call.getString("tag", "");
+        if (tag == null || !tag.matches("v\\d+\\.\\d+\\.\\d{1,8}")) {
+            call.reject("Neplatná verze.");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                call.resolve(new JSObject().put("result", Content.prepare(getContext(), tag)));
+            } catch (Exception e) {
+                call.reject("Aktualizaci se nepodařilo stáhnout. Zkontrolujte internet a zkuste to znovu.", e);
+            }
+        }).start();
+    }
+
+    /** Načte připravený obsah hned. Jinak se použije při příštím otevření. */
+    @PluginMethod
+    public void applyContent(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            if (!Content.swap(getContext())) {
+                call.reject("Nová verze ještě není připravená.");
+                return;
+            }
+            call.resolve();
+            showContent();
+            watch();
+        });
+    }
+
+    @PluginMethod
+    public void contentOk(PluginCall call) {
+        Content.ok(getContext());
+        call.resolve();
+    }
+
+    private void showContent() {
+        String path = Content.path(getContext());
+        getContext().getSharedPreferences(com.getcapacitor.plugin.WebView.WEBVIEW_PREFS_NAME, android.content.Context.MODE_PRIVATE).edit().putString(com.getcapacitor.plugin.WebView.CAP_SERVER_PATH, path).commit();
+        bridge.getWebView().clearCache(true);
+        if (path.isEmpty()) bridge.setServerAssetPath("public");
+        else bridge.setServerBasePath(path);
+    }
+
+    /** Když se nový obsah do chvíle neukáže, vrátí se předchozí. */
+    private void watch() {
+        bridge.getWebView().postDelayed(() -> {
+            if (!Content.trial(getContext())) return;
+            if (hidden) {
+                watch();
+                return;
+            }
+            Content.back(getContext());
+            showContent();
+        }, 25000);
+    }
+
     /** Stáhne novou verzi předem, aby ťuknutí na Aktualizovat rovnou otevřelo instalaci. */
     @PluginMethod
     public void prepareUpdate(PluginCall call) {

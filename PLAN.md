@@ -1,3 +1,6 @@
+# Připravené pro příští verzi (větev priste, nevydáno)
+- Android: výměna obsahu bez instalace (Content.java, Ukolix-Obsah.zip podepsaný klíčem aplikace, verze.json s otiskem části v telefonu). Když se změní cokoli v android/ nebo doplňky Capacitoru, otisk nesedí a nabídne se běžná instalace. Vadný obsah se sám vrátí.
+
 # Vydáno 29. 12. 2026
 - Připomínka bez reakce přijde ještě jednou (výchozí za hodinu, v Nastavení) a dost. Tlačítka Dokončeno, Posunout, Nechat být v mobilu i na Windows; Posunout: o 15 minut až 3 hodiny, na zítra, vlastní den a čas.
 - Připomínky v mobilu vibrují (nový kanál pripominky, starý kanál ukoly vibrace neměl).

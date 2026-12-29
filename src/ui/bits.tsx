@@ -1,5 +1,5 @@
 import { ANDROID, DESKTOP, native } from '../core/device';
-import { installUpdate, updateText, useNews, useUpdate } from '../core/update';
+import { hideDone, installUpdate, updateText, useDone, useNews, useUpdate } from '../core/update';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { bucket, dateLabel, iso, addDays, whenLabel, remindLabel } from '../core/dates';
 import { answerDelete, change, groupHue, groupName, HUES, say, toggle, undo, useNote } from '../core/store';
@@ -50,7 +50,8 @@ export const NoteCard = ({ t, go }: { t: Task; go: Go }) => <div className={`not
 export const NewsList = ({ items }: { items: string[] }) => <ul className="news">{items.map((x) => <li key={x}>{x}</li>)}</ul>;
 /** Pruh s novou verzí a tím, co přináší. Ukáže se, až je co instalovat. */
 export function UpdateBar() {
-  const u = useUpdate(), news = useNews(), [open, setOpen] = useState(false); if (u.state !== 'ready' && u.state !== 'installing') return null;
+  const u = useUpdate(), news = useNews(), done = useDone(), [open, setOpen] = useState(false);
+  if (u.state !== 'ready' && u.state !== 'installing') return done.length ? <><div className="toast upd" role="region" aria-label="Aktualizace"><span>Úkolix se aktualizoval.</span><span className="row" style={{ gap: 0, flex: 'none' }}><button onClick={() => setOpen(true)}>Co je nového</button><button onClick={hideDone}>Zavřít</button></span></div>{open && <Sheet mid title="Co je nového" close={() => { setOpen(false); hideDone(); }}><NewsList items={done} /></Sheet>}</> : null;
   return <><div className="toast upd" role="region" aria-label="Aktualizace"><span>{updateText(u)}</span><span className="row" style={{ gap: 0, flex: 'none' }}>{news.length > 0 && <button onClick={() => setOpen(true)}>Co je nového</button>}{u.state === 'ready' && <button onClick={installUpdate}>Aktualizovat</button>}</span></div>
     {open && <Sheet mid title="Co je nového" close={() => setOpen(false)}><p className="mut">Verze {u.version}</p><NewsList items={news} />{u.state === 'ready' && <button className="btn" onClick={() => { setOpen(false); installUpdate(); }}>Aktualizovat</button>}</Sheet>}</>;
 }

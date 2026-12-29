@@ -30,27 +30,39 @@ public class Updater extends BroadcastReceiver {
         dir.mkdirs();
         File[] old = dir.listFiles();
         if (old != null) for (File f : old) f.delete();
-        HttpURLConnection http = (HttpURLConnection) new URL("https://github.com/LordParek/Ukolix/releases/download/" + tag + "/Ukolix-Android.apk").openConnection();
+        if (!fetch(context, tag, "Ukolix-Android.apk", part, progress) || !part.renameTo(file) || !whole(context, file)) throw new IOException("Neúplné stažení");
+        return file;
+    }
+
+    /** Stáhne soubor z vydané verze. Vrací false, když ve verzi není. */
+    static boolean fetch(Context context, String tag, String name, File to, Progress progress) throws IOException {
+        HttpURLConnection http = (HttpURLConnection) new URL(base(context) + tag + "/" + name).openConnection();
         http.setConnectTimeout(15000);
         http.setReadTimeout(30000);
         try {
+            if (http.getResponseCode() == 404) return false;
             if (http.getResponseCode() != 200) throw new IOException("HTTP " + http.getResponseCode());
             long size = http.getContentLengthLong(), done = 0;
-            try (InputStream in = http.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+            try (InputStream in = http.getInputStream(); OutputStream out = new FileOutputStream(to)) {
                 byte[] buffer = new byte[65536];
                 int last = -1, n;
                 while ((n = in.read(buffer)) > 0) {
                     out.write(buffer, 0, n);
                     done += n;
                     int percent = size > 0 ? (int) (done * 100 / size) : 0;
-                    if (percent != last) progress.at(last = percent);
+                    if (progress != null && percent != last) progress.at(last = percent);
                 }
             }
-            if ((size > 0 && done != size) || !part.renameTo(file) || !whole(context, file)) throw new IOException("Neúplné stažení");
-            return file;
+            if (size > 0 && done != size) throw new IOException("Neúplné stažení");
+            return true;
         } finally {
             http.disconnect();
         }
+    }
+
+    /** Jen zkušební sestavení umí stahovat odjinud, a stejně se ověřuje podpis. */
+    private static String base(Context c) {
+        return BuildConfig.DEBUG && new File(c.getFilesDir(), "zkouska").exists() ? "http://10.0.2.2:8788/" : "https://github.com/LordParek/Ukolix/releases/download/";
     }
 
     private static boolean whole(Context c, File file) {
