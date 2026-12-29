@@ -89,6 +89,15 @@ export function context(extra: { pending?: Action[]; current?: number } = {}, li
   const now = new Date(), today = iso(now), t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   return { dnes: today, den: SHORT[weekday(today)], cas: t, groups: groupsOf().map((g) => g.name), slovnik: get().settings.words ?? [], ukoly: list.map((x, i) => ({ task: i + 1, title: x.title, group: x.group_id ? get().groups[x.group_id]?.name : null, date: x.due_date, time: x.due_time })), ...extra };
 }
+/** Úkoly přečtené z fotky. Uloží se až po potvrzení, fotka na serveru nezůstává. */
+export async function readPhoto(image: string): Promise<Action[]> {
+  const fake = import.meta.env.VITE_LOCAL && (window as any).zkouskaFotky; if (fake) return fake(image); // jen pro testy
+  if (!db) throw new Error('Čtení fotek potřebuje přihlášení.'); if (!navigator.onLine) throw new Error('Čtení fotky potřebuje internet.');
+  const { groups, dnes, cas } = context({}, []), stop = new Promise<never>((_, no) => setTimeout(() => no(new Error('Čtení trvá moc dlouho. Zkuste to znovu.')), 70_000));
+  const { data, error } = await Promise.race([db.functions.invoke('porozumet', { body: { images: [image], context: { groups, dnes, cas } } }), stop]);
+  if (error) { let m = ''; try { m = (await (error as any).context.json()).error; } catch { /* nic */ } throw new Error(m || 'Fotku se nepovedlo přečíst. Zkuste to znovu.'); }
+  return ((data?.actions ?? []) as Action[]).filter((a) => a.type === 'add' && a.title);
+}
 /** Adresa, přes kterou se k úkolům dostane Claude, ChatGPT nebo Gemini. */
 export async function assistant(typ: 'stav' | 'novy' | 'zrusit'): Promise<{ ma: boolean; pouzito?: string | null; url?: string }> {
   if (!db) throw new Error('Ve zkušební verzi propojení nejde.'); if (!navigator.onLine) throw new Error('Teď nejde internet, zkuste to později.');

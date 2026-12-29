@@ -1,4 +1,5 @@
 # Připravené pro příští verzi (větev priste, nevydáno)
+- Úkol z fotky: tlačítko Foto dole v mobilu (Nastavení se přesunulo dolů vpravo), na počítači ikona, Ctrl + V nebo přetažení. Čte Gemma-4 přes funkci porozumet (images), termín musí být doložený opsaným údajem, ukládá se až po potvrzení. Zkouška na smyšlených dokladech 10/10. Fotka se k úkolu neukládá. Bez změny v android/.
 - Napojení na Claude, ChatGPT a Gemini: serverová funkce ai (protokol MCP, tajná adresa …/ai/<klíč>, v databázi jen otisk, jedna na člověka). V Nastavení část Claude, ChatGPT a Gemini. Umí vypsat, přidat, upravit, dokončit, vrátit a smazat úkol. Claude i zdarma, ChatGPT jen placený a možná jen čtení, Gemini v Evropě nejisté.
 - Zatím jen v aplikaci: připomínku k úkolu od asistenta si telefon nastaví, až se Úkolix v telefonu otevře.
 

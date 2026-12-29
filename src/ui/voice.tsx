@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { hush, listen, speak, warmUp, type Ear } from '../core/device';
 import { parse, type Ctx } from '../core/parse';
 import { answerDelete, change, commitAdds, currentNote, get, groupName, groupsOf, learnFix, loose, numbered, perform, preview, say, sorted, undo, unfinished, useStore, briefing } from '../core/store';
-import { ask, context, toText, wake } from '../core/sync';
+import { ask, context, readPhoto, toText, wake } from '../core/sync';
+import { imageFrom, shrink } from '../core/photo';
 import { addDays, dateLabel, iso, plural, remindLabel, repeatLabel, tasksWord, time, whenLabel } from '../core/dates';
 import { PRIO, type Action, type Task } from '../core/types';
 import { AddEdit } from './edit';
@@ -36,8 +37,8 @@ const short = (text: string, extra: { pending?: Action[]; current?: number } = {
 const Wave = ({ level }: { level: number }) => <div className="wave" aria-hidden>{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ height: 6 + Math.max(0, level * 42 * (0.35 + 0.65 * Math.abs(Math.sin(i * 1.7 + level * 9)))) }} />)}</div>;
 
 type Phase = 'listen' | 'think' | 'wait' | 'end';
-export function Dictate({ close, go, group = null, quick, shared }: { shared?: string; close: () => void; go: Go; group?: string | null; quick?: boolean }) {
-  const [phase, setPhase] = useState<Phase>('listen'), [text, setText] = useState(''), [level, setLevel] = useState(0), [adds, setAdds] = useState<Action[]>([]), [info, setInfo] = useState(''), [deleting, setDeleting] = useState(false), [edit, setEdit] = useState(''), [at, setAt] = useState(-1);
+export function Dictate({ close, go, group = null, quick, shared, photo, again: other }: { shared?: string; photo?: Blob; again?: () => void; close: () => void; go: Go; group?: string | null; quick?: boolean }) {
+  const [phase, setPhase] = useState<Phase>(photo ? 'think' : 'listen'), [pic, setPic] = useState(''), [failed, setFailed] = useState(false), [text, setText] = useState(''), [level, setLevel] = useState(0), [adds, setAdds] = useState<Action[]>([]), [info, setInfo] = useState(''), [deleting, setDeleting] = useState(false), [edit, setEdit] = useState(''), [at, setAt] = useState(-1);
   const ear = useRef<Ear | null>(null), alive = useRef(true), pend = useRef<Action[]>([]), last = useRef(''), turn = useRef(0), s = useStore();
   const origin = useRef<{ said: string; made: Action } | null>(null), touched = useRef(false);
   const setPending = (a: Action[]) => { pend.current = a; setAdds(a); };
@@ -78,30 +79,45 @@ export function Dictate({ close, go, group = null, quick, shared }: { shared?: s
   }, [take, finishUp]);
 
   useEffect(() => window.ukolix?.onProgress((n) => setInfo(n < 1 ? `Poprvé stahuji češtinu do počítače: ${Math.round(n * 100)} %. Pak už to půjde hned.` : '')), []);
-  useEffect(() => { alive.current = true; hush(); say(''); if (shared) { setText(shared.length > 160 ? shared.slice(0, 160) + '…' : shared); setPhase('think'); fromShared(shared).then((a) => { if (!alive.current) return; setPending(a); setPhase('wait'); }); } else { warmUp(); wake(); hear(); } return () => { alive.current = false; ear.current?.cancel(); hush(); }; }, []);
+  const read = async () => { setFailed(false); setInfo(''); setPhase('think'); try { const u = await shrink(photo!); if (!alive.current) return; setPic(u); const a = await readPhoto(u); if (!alive.current) return; if (a.length) setPending(a); else { setFailed(true); setInfo('Na fotce jsem nenašel nic, z čeho by šel udělat úkol.'); } } catch (e) { if (!alive.current) return; setFailed(true); setInfo((e as Error).message); } setPhase('wait'); };
+  useEffect(() => { alive.current = true; hush(); say(''); if (photo) read(); else if (shared) { setText(shared.length > 160 ? shared.slice(0, 160) + '…' : shared); setPhase('think'); fromShared(shared).then((a) => { if (!alive.current) return; setPending(a); setPhase('wait'); }); } else { warmUp(); wake(); hear(); } return () => { alive.current = false; ear.current?.cancel(); hush(); }; }, []);
   const today = iso(new Date()), rows = adds.map((a) => preview(a, group)), one = rows.length === 1 ? rows[0] : null;
   /** Ruční úprava: mikrofon se vypne, aby do ní nemluvil. */
   const handEdit = () => { if (phase !== 'listen') return; turn.current++; ear.current?.cancel(); setLevel(0); setPhase('wait'); };
   const fix = (i: number, p: Partial<Action>) => { touched.current = true; setPending(pend.current.map((x, j) => (j === i ? { ...x, ...p } : x))); };
   const body = <>
     <div className="hear stack" aria-live="polite">
-      <div className="row sp"><h2 className="h3" style={{ fontSize: 18 }}>{phase === 'listen' ? 'Poslouchám' : phase === 'think' ? 'Přemýšlím' : phase === 'end' ? 'Hotovo' : 'Mikrofon je vypnutý'}</h2><button className="link" onClick={close}>{adds.length ? 'Zrušit' : 'Zavřít'}</button></div>
-      <p className={`say ${adds.length && phase !== 'think' ? 'low' : ''}`}>{text ? `„${text}“` : phase === 'listen' ? 'Řekněte, co mám zapsat.' : ''}</p><Wave level={phase === 'listen' ? level : 0} />
-      {phase === 'listen' ? <button className="btn s inv" onClick={() => ear.current?.stop()}>Domluvil jsem</button> : phase === 'wait' ? <button className="btn s inv" onClick={() => hear(adds.length > 0 || deleting)}><Icon n="mic" s={20} />Mluvit znovu</button> : null}
+      <div className="row sp"><h2 className="h3" style={{ fontSize: 18 }}>{phase === 'listen' ? 'Poslouchám' : phase === 'think' ? (photo && !text ? 'Čtu fotku' : 'Přemýšlím') : photo && !text && phase === 'wait' ? (failed ? 'Nepovedlo se' : 'Přečteno') : phase === 'end' ? 'Hotovo' : 'Mikrofon je vypnutý'}</h2><button className="link" onClick={close}>{adds.length ? 'Zrušit' : 'Zavřít'}</button></div>
+      {pic && <img className="pic" src={pic} alt="Vaše fotka" />}
+      <p className={`say ${adds.length && phase !== 'think' ? 'low' : ''}`}>{text ? `„${text}“` : phase === 'listen' ? 'Řekněte, co mám zapsat.' : ''}</p>{(!photo || phase === 'listen') && <Wave level={phase === 'listen' ? level : 0} />}
+      {phase === 'listen' ? <button className="btn s inv" onClick={() => ear.current?.stop()}>Domluvil jsem</button> : phase === 'wait' && failed ? <div className="two"><button className="btn s inv" onClick={read}>Zkusit znovu</button><button className="btn s inv" onClick={other}>Jiná fotka</button></div> : phase === 'wait' ? <button className="btn s inv" onClick={() => hear(adds.length > 0 || deleting)}><Icon n="mic" s={20} />{photo ? 'Opravit hlasem' : 'Mluvit znovu'}</button> : null}
     </div>
     {info && <p className="h3" role="status">{info}</p>}
-    {rows.length > 0 && phase !== 'end' && <div><p className="mut small">{rows.length === 1 ? 'Rozuměl jsem. Co nesedí, ťuknutím změňte.' : `Rozuměl jsem: ${plural(rows.length, 'nový úkol', 'nové úkoly', 'nových úkolů')}. Ťuknutím úkol upravíte.`}</p>
+    {rows.length > 0 && phase !== 'end' && <div><p className="mut small">{photo ? 'Zkontrolujte hlavně datum, částku a číslo účtu. Co nesedí, ťuknutím změňte.' : rows.length === 1 ? 'Rozuměl jsem. Co nesedí, ťuknutím změňte.' : `Rozuměl jsem: ${plural(rows.length, 'nový úkol', 'nové úkoly', 'nových úkolů')}. Ťuknutím úkol upravíte.`}</p>
       <fieldset disabled={phase === 'think'} onFocusCapture={handEdit} onChangeCapture={handEdit} onPointerDownCapture={handEdit}>{one ? <AddEdit t={one} a={adds[0]} set={(p) => fix(0, p)} /> : rows.map((t, i) => at === i ? <div className="card" key={i} style={{ margin: '8px 0' }}><AddEdit t={t} a={adds[i]} set={(p) => fix(i, p)} /><div className="row sp"><button className="link red" onClick={() => { setPending(adds.filter((_, j) => j !== i)); setAt(-1); }}>Tenhle neukládat</button><button className="link" onClick={() => setAt(-1)}>Hotovo</button></div></div>
         : <button className="line" key={i} onClick={() => setAt(i)}><span style={{ textAlign: 'left', minWidth: 0 }}><b style={{ textAlign: 'left' }}>{t.title}</b>{t.note && <span className="mut small" style={{ display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.note}</span>}</span><span style={{ textAlign: 'right', flex: 'none', maxWidth: '45%' }}><GroupTag id={t.group_id} /><span className="mut small" style={{ display: 'block' }}>{whenLabel(t, today)}</span></span></button>)}</fieldset></div>}
     {adds.length > 0 && phase !== 'end' && <><button className="btn go" onClick={save}>{adds.length === 1 ? 'Uložit úkol' : `Uložit ${tasksWord(adds.length)}`}</button><p className="mut small" style={{ textAlign: 'center' }}>Stačí říct „ulož“. Opravíte to taky hlasem, třeba „ne, až v pátek“.</p></>}
-    {!shared && !deleting && (phase === 'listen' || phase === 'wait') && adds.length < 2 && <Hint text={text} a={adds[0]} />}
+    {!shared && !photo && !deleting && (phase === 'listen' || phase === 'wait') && adds.length < 2 && <Hint text={text} a={adds[0]} />}
     {deleting && phase !== 'end' && <div className="two"><button className="btn" onClick={() => { ear.current?.cancel(); answerDelete(true); finishUp(0); }}>Ano, smazat</button><button className="btn alt" onClick={() => { ear.current?.cancel(); answerDelete(false); finishUp(0); }}>Ne</button></div>}
-    {!adds.length && !deleting && phase === 'wait' && <form onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { const v = edit; setEdit(''); take(v); } }}><input className="in" value={edit} onChange={(e) => setEdit(e.target.value)} placeholder="Nebo to napište a dejte Enter" aria-label="Napsat úkol nebo příkaz" /></form>}
+    {!adds.length && !deleting && !photo && phase === 'wait' && <form onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { const v = edit; setEdit(''); take(v); } }}><input className="in" value={edit} onChange={(e) => setEdit(e.target.value)} placeholder="Nebo to napište a dejte Enter" aria-label="Napsat úkol nebo příkaz" /></form>}
   </>;
   const openAll = quick && !adds.length && !deleting && phase !== 'end' ? () => { ear.current?.cancel(); window.ukolix!.openMain(); close(); } : null;
   useEffect(() => { if (!openAll) return; const k = (e: KeyboardEvent) => { if (e.key === 'Enter' && !(e.target as Element).closest?.('input, textarea, button, select')) { e.preventDefault(); openAll(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); });
   void s; return quick ? <main className="sheet voice">{body}{openAll && <button className="btn out" onClick={openAll}>Otevřít Úkolix (Enter)</button>}</main> : <div className="veil mid"><section className="sheet voice" role="dialog" aria-modal="true" aria-label="Diktování">{body}</section></div>;
 }
+
+/** Úkol z fotky: vyfotit, vybrat z galerie, na počítači i vložit nebo přetáhnout. */
+export function Photo({ close, go, group, first }: { close: () => void; go: Go; group?: string | null; first?: File | null }) {
+  const [file, setFile] = useState<File | null>(first ?? null), touch = matchMedia('(pointer: coarse)').matches;
+  const pick = (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setFile(f); };
+  if (file) return <Dictate key={file.name + file.lastModified} photo={file} again={() => setFile(null)} close={close} go={go} group={group} />;
+  return <Sheet title="Úkol z fotky" close={close}><p className="mut">Vyfoťte dopis, fakturu, pozvánku nebo lístek. Úkolix z toho vytáhne, co udělat a dokdy.</p>
+    {touch && <label className="btn hot file"><Icon n="photo" />Vyfotit<input type="file" accept="image/*" capture="environment" aria-label="Vyfotit" onChange={pick} /></label>}
+    <label className={`btn file ${touch ? 'alt' : 'hot'}`}>{!touch && <Icon n="photo" />}{touch ? 'Vybrat z galerie' : 'Vybrat obrázek'}<input type="file" accept="image/*" aria-label="Vybrat obrázek" onChange={pick} /></label>
+    {!touch && <p className="mut small">Obrázek sem můžete i přetáhnout, nebo ho kdekoli v Úkolixu vložit přes Ctrl + V.</p>}
+    <p className="mut small">Foťte zblízka a při dobrém světle. Fotka se pošle k přečtení umělé inteligenci, Úkolix ji neukládá.</p></Sheet>;
+}
+export { imageFrom };
 
 export function Brief({ close, read }: { close: () => void; read?: boolean }) {
   useStore(); const b = briefing(), [on, setOn] = useState(false), today = iso(new Date());

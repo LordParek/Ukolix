@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { ANDROID, native, react, refreshDevice, startDevice, takeWidgetTicks } from '../core/device';
@@ -9,7 +9,7 @@ import { db, signIn, start, sync } from '../core/sync';
 import { PRIO, type Task } from '../core/types';
 import { Icon, Ring, NoteCard, postpone, Seg, Dot, GroupTag, TaskRow, Tick, Toast, UpdateBar, type Go } from './bits';
 import { Detail, Reminder, Groups, History, Settings, Write } from './panels';
-import { Brief, Dictate, Evening, typed } from './voice';
+import { Photo, imageFrom, Brief, Dictate, Evening, typed } from './voice';
 
 const NAMES: Record<Bucket, string> = { late: 'Po termínu', today: 'Dnes', tomorrow: 'Zítra', later: 'Později', none: 'Bez termínu' };
 const sections = (list: Task[], now: Date) => (Object.keys(NAMES) as Bucket[]).map((k) => ({ k, name: NAMES[k], items: list.filter((t) => bucket(t, now) === k) })).filter((x) => x.items.length);
@@ -34,7 +34,7 @@ function Phone({ go }: { go: Go }) {
   const sub = page === 'historie' ? 'Hotové úkoly a hledání' : cur === '*' ? `${day[0].toUpperCase()}${day.slice(1)}` : cur === NONE ? 'Úkoly bez skupiny' : isShared(cur, s) ? `Sdílíte: ${partners(cur, s).join(', ')}` : 'Jen vaše skupina';
   return <main className="phone">
     <header className="row sp"><div className="grow"><h1 className={`h1 ${title.length > 9 ? 'long' : ''}`}>{title}</h1><p className="mut">{sub}</p></div>
-      <button className="icon" aria-label="Hledat" onClick={() => setPage('historie')}><Icon n="search" /></button><button className="icon" aria-label="Nastavení" onClick={() => go('nastaveni')}><Icon n="cog" /></button>{page === 'ukoly' && due.length > 0 && <Ring done={done} all={due.length} />}</header>
+      <button className="icon" aria-label="Hledat" onClick={() => setPage('historie')}><Icon n="search" /></button>{page === 'ukoly' && due.length > 0 && <Ring done={done} all={due.length} />}</header>
     {page === 'ukoly' && <div className="tabs" role="group" aria-label="Co zobrazit">{tabs.map(([k, n]) => <button key={k} className="chip" aria-pressed={k === cur} onClick={(e) => { setTab(k); e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest' }); }}><Dot id={k} />{n}</button>)}<button className="chip" aria-label="Skupiny, pořadí a sdílení" onClick={() => go('skupiny')}><Icon n="plus" s={20} /></button></div>}
     <div className="list stack">{page === 'historie' ? <History go={go} /> : <>
       {cur !== '*' && <Seg label="Způsob zobrazení" v={board ? 'b' : 's'} set={(v) => setBoard(v === 'b')} opts={[['s', 'Seznam'], ['b', 'Nástěnka']]} />}
@@ -42,7 +42,7 @@ function Phone({ go }: { go: Go }) {
         : <div>{parts(list, now).map((x) => <section key={x.key} className="sec"><h2 className={x.k === 'late' ? 'red' : ''}>{x.name}</h2>{x.items.map((t) => <TaskRow key={t.id} t={t} go={go} showGroup={cur === '*'} short />)}</section>)}</div>}
       {cur === '*' && <div className="two"><button className="btn s out" style={{ padding: 0, fontSize: 15 }} onClick={() => go('rano-cti')}><Icon n="sound" s={20} />Co mám dnes?</button><button className="btn s out" style={{ padding: 0, fontSize: 15 }} onClick={() => go('vecer')}><Icon n="moon" s={18} />Večerní úklid</button></div>}</>}</div>
     <div className="foot"><UpdateBar /><Toast /></div>
-    <nav className="dock">{page === 'ukoly' ? <button onClick={() => setPage('historie')}><i><Icon n="clock" /></i>Historie</button> : <button onClick={() => { setTab('*'); setPage('ukoly'); }}><i><Icon n="list" /></i>Úkoly</button>}<button className="mic" aria-label="Diktovat" onClick={() => go('diktovat' + mine)}><Icon n="mic" s={32} /></button><button onClick={() => go('napsat' + mine)}><i><Icon n="plus" /></i>Napsat</button></nav>
+    <nav className="dock">{page === 'ukoly' ? <button onClick={() => setPage('historie')}><i><Icon n="clock" /></i>Historie</button> : <button onClick={() => { setTab('*'); setPage('ukoly'); }}><i><Icon n="list" /></i>Úkoly</button>}<button onClick={() => go('foto' + mine)}><i><Icon n="photo" /></i>Foto</button><button className="mic" aria-label="Diktovat" onClick={() => go('diktovat' + mine)}><Icon n="mic" s={32} /></button><button onClick={() => go('napsat' + mine)}><i><Icon n="plus" /></i>Napsat</button><button onClick={() => go('nastaveni')}><i><Icon n="cog" /></i>Nastavení</button></nav>
   </main>;
 }
 
@@ -51,7 +51,7 @@ function Desk({ go }: { go: Go }) {
   const cols = [...groups.map((g) => ({ id: g.id, name: g.name })), ...(loose || !groups.length ? [{ id: NONE, name: 'Nezařazené' }] : [])], key = (id: string) => id || 'none', on = cols.filter((c) => !s.settings.hidden.includes(key(c.id)));
   const flip = (list: 'hidden' | 'boards', id: string, v: boolean) => saveSettings({ [list]: v ? [...new Set([...s.settings[list], key(id)])] : s.settings[list].filter((x) => x !== key(id)) });
   return <main className="pc">
-    <header><h1 style={{ fontSize: 28 }}><button className="home" title="Hlavní stránka" onClick={() => { setView('cols'); scrollTo({ top: 0 }); }}>Úkolix</button></h1><Seg main label="Pohled" v={view as 'cols'} set={setView} opts={[['cols', 'Skupiny vedle sebe'], ['sum' as 'cols', 'Souhrn']]} /><Composer group={null} go={go} /><button className="btn s hot" onClick={() => go('diktovat')}><Icon n="mic" s={20} />Diktovat</button>
+    <header><h1 style={{ fontSize: 28 }}><button className="home" title="Hlavní stránka" onClick={() => { setView('cols'); scrollTo({ top: 0 }); }}>Úkolix</button></h1><Seg main label="Pohled" v={view as 'cols'} set={setView} opts={[['cols', 'Skupiny vedle sebe'], ['sum' as 'cols', 'Souhrn']]} /><Composer group={null} go={go} /><button className="btn s hot" onClick={() => go('diktovat')}><Icon n="mic" s={20} />Diktovat</button><button className="icon" aria-label="Úkol z fotky" title="Úkol z fotky" onClick={() => go('foto')}><Icon n="photo" /></button>
       <button className="plain" aria-current={view === 'find' ? 'page' : undefined} onClick={() => setView('find')}>Hledat</button><button className="plain" aria-current={view === 'hist' ? 'page' : undefined} onClick={() => setView('hist')}>Historie</button><button className="plain" onClick={() => go('nastaveni')}>Nastavení</button></header>
     <UpdateBar /><Toast />
     {(view === 'cols' || view === 'sum') && <div className="row wrap" role="group" aria-label="Zobrazit skupiny">{cols.map((c) => <label className="check" key={c.id}><input type="checkbox" checked={on.includes(c)} onChange={(e) => flip('hidden', c.id, !e.target.checked)} /><Dot id={c.id} />{c.name}</label>)}
@@ -79,6 +79,10 @@ export default function App() {
   const go: Go = useCallback((to) => { if (location.hash.startsWith('#rychle') && to) { window.ukolix?.openMain(to); window.ukolix?.hideQuick(); return; } setAt(to); }, []), close = useCallback(() => { setAt(null); }, []), hide = useCallback(() => window.ukolix?.hideQuick(), []);
   useEffect(() => { start().then(startDevice); if (!quick) startUpdates(); const off = subscribe(refreshDevice); return off; }, []);
   useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), f = () => { const dark = s.settings.theme === 'dark' || (s.settings.theme === 'auto' && m.matches); document.documentElement.classList.toggle('dark', dark); if (ANDROID) native.bars({ dark }).catch(() => {}); }; f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [s.settings.theme]);
+  const dropped = useRef<File | null>(null);
+  useEffect(() => { if (quick) return; const take = (f: File | null) => { if (!f || !get().user) return false; dropped.current = f; setAt('foto/vlozena/' + Date.now()); return true; };
+    const paste = (e: ClipboardEvent) => { if (take(imageFrom(e.clipboardData))) e.preventDefault(); }, over = (e: DragEvent) => e.preventDefault(), drop = (e: DragEvent) => { e.preventDefault(); take(imageFrom(e.dataTransfer)); };
+    addEventListener('paste', paste); addEventListener('dragover', over); addEventListener('drop', drop); return () => { removeEventListener('paste', paste); removeEventListener('dragover', over); removeEventListener('drop', drop); }; }, [quick]);
   const alarm = useCallback((to: string) => to.startsWith('akce-') ? void react(...(to.slice(5).split('/') as [string, string])) : go(to === 'rano' && get().settings.readAloud ? 'rano-cti' : ['vecer', 'bezterminu'].includes(to) && get().settings.readAloud ? to + '-cti' : to), [go]);
   useEffect(() => { window.ukolix?.onGo(alarm); window.ukolix?.onQuick(() => setRound((n) => n + 1)); const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (quick) hide(); else setAt(null); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
   useEffect(() => { if (!ANDROID || !s.user) return; const offs = [
@@ -89,7 +93,7 @@ export default function App() {
     return () => { offs.forEach((o) => o.then((h) => h.remove())); }; }, [s.user?.id]);
   useEffect(() => { if (!import.meta.env.VITE_LOCAL) return; const f = (e: Event) => go((e as CustomEvent).detail); addEventListener('ukolix-zkouska', f); return () => removeEventListener('ukolix-zkouska', f); }, [go]); // jen pro testy
   const layer = useMemo(() => { if (!at) return null; const [a, b] = at.split('/');
-    return a === 'ukol' ? <Detail key={b} id={b} close={close} /> : a === 'pripominka' ? <Reminder key={b} id={b} close={close} go={go} /> : a === 'skupiny' ? <Groups close={close} /> : a === 'nastaveni' ? <Settings close={close} go={go} /> : a === 'napsat' ? <Write key={at} group={b} go={go} close={close} /> : a.startsWith('sdilet?') ? <Dictate key={at} close={close} go={go} shared={new URLSearchParams(at.slice(7)).get('text') ?? ''} /> : a === 'diktovat' ? <Dictate close={close} go={go} group={b ?? null} /> : a.startsWith('rano') ? <Brief key={at} close={close} read={a === 'rano-cti'} /> : a.startsWith('bezterminu') ? <Evening key={at} loose close={close} read={a === 'bezterminu-cti'} /> : a.startsWith('vecer') ? <Evening key={at} close={close} read={a === 'vecer-cti'} /> : null; }, [at]);
+    return a === 'ukol' ? <Detail key={b} id={b} close={close} /> : a === 'pripominka' ? <Reminder key={b} id={b} close={close} go={go} /> : a === 'skupiny' ? <Groups close={close} /> : a === 'nastaveni' ? <Settings close={close} go={go} /> : a === 'napsat' ? <Write key={at} group={b} go={go} close={close} /> : a.startsWith('sdilet?') ? <Dictate key={at} close={close} go={go} shared={new URLSearchParams(at.slice(7)).get('text') ?? ''} /> : a === 'foto' ? <Photo key={at} group={b === 'vlozena' ? null : b ?? null} go={go} close={close} first={b === 'vlozena' ? dropped.current : null} /> : a === 'diktovat' ? <Dictate close={close} go={go} group={b ?? null} /> : a.startsWith('rano') ? <Brief key={at} close={close} read={a === 'rano-cti'} /> : a.startsWith('bezterminu') ? <Evening key={at} loose close={close} read={a === 'bezterminu-cti'} /> : a.startsWith('vecer') ? <Evening key={at} close={close} read={a === 'vecer-cti'} /> : null; }, [at]);
   if (!s.ready) return null; if (!s.user && db) return quick ? <main className="log"><p>Nejdřív se přihlaste v hlavním okně.</p></main> : <Login />;
   if (quick) return round ? <Dictate key={round} quick close={hide} go={go} /> : null;
   return <>{wide ? <Desk go={go} /> : <Phone go={go} />}{layer}</>;
