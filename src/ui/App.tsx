@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { ANDROID, react, refreshDevice, startDevice, takeWidgetTicks } from '../core/device';
+import { ANDROID, native, react, refreshDevice, startDevice, takeWidgetTicks } from '../core/device';
 import { bucket, iso, tasksWord, whenLabel, type Bucket } from '../core/dates';
 import { active, addGroup, alive, get, groupName, groupsOf, inGroup, isShared, moveGroup, NONE, partners, saveSettings, sorted, subscribe, toggle, useStore } from '../core/store';
 import { startUpdates } from '../core/update';
